@@ -9,6 +9,10 @@
 #   <type>!: ...         -> major
 # Everything else (chore(deps-dev), ci, docs, test, ...) does not trigger a release.
 #
+# The commit subjects become the changelog and the (auto-translated) news shown to users
+# in the ioBroker admin, so write feat/fix subjects for users, e.g.
+# "fix: thermostats no longer lose their schedule after restart".
+#
 # Output: prints the bump (major/minor/patch) or nothing. Usage: auto-release.sh [forced-bump]
 set -euo pipefail
 
@@ -39,14 +43,14 @@ while IFS= read -r s; do
 	if [ -n "$breaking" ]; then raise major; fi
 done <<<"$subjects"
 
-if [ "$deps" = true ]; then entries+=("Update dependencies"); fi
+if [ "$deps" = true ]; then entries+=("Dependencies updated"); fi
 if [ -n "${1:-}" ] && [ "$1" != auto ]; then
 	bump=$1
 	if [ ${#entries[@]} -eq 0 ]; then entries+=("Maintenance release"); fi
 fi
 if [ -z "$bump" ]; then exit 0; fi
 
-section="### **WORK IN PROGRESS**"$'\n'
+section="### **WORK IN PROGRESS**"$'\n\n'
 for e in "${entries[@]}"; do section+="* (holomekc) $e"$'\n'; done
 if grep -q '^### \*\*WORK IN PROGRESS\*\*' README.md; then
 	echo "README.md already has a WORK IN PROGRESS section, keeping it" >&2
