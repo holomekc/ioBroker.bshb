@@ -1,8 +1,21 @@
 {
   "common": {
     "name": "bshb",
-    "version": "0.6.3",
+    "version": "0.6.4",
     "news": {
+      "0.6.4": {
+        "en": "Update dependencies",
+        "de": "Abhängigkeiten updaten",
+        "ru": "Обновить зависимости",
+        "pt": "Atualizar dependências",
+        "nl": "Afhankelijkheden bijwerken",
+        "fr": "Mettre à jour les dépendances",
+        "it": "Aggiorna dipendenze",
+        "es": "Actualizar dependencias",
+        "pl": "Zaktualizuj zależności",
+        "uk": "Оновлення залежностей",
+        "zh-cn": "更新依赖关系"
+      },
       "0.6.3": {
         "en": "Migrate from yarn to npm\nAdopt ioBroker standard release workflow\nDrop Node.js 20, require >= 22\nUpdate dependencies\nUse node: prefix for built-in modules",
         "de": "Von Garn zu npm migrieren\nAdopt ioBroker Standard Release Workflow\nDrop Node.js 20, erforderlich >= 22\nAbhängigkeiten aktualisieren\nEinsatzknoten: Präfix für eingebaute Module",
@@ -80,19 +93,6 @@
         "pl": "Aktualizacja zależności",
         "uk": "Залежність оновлено",
         "zh-cn": "更新的依赖关系"
-      },
-      "0.5.0": {
-        "en": "Minor cleanup",
-        "de": "Mindestreinigung",
-        "ru": "Незначительная очистка",
-        "pt": "Limpeza menor",
-        "nl": "Kleine opruiming",
-        "fr": "Nettoyage mineur",
-        "it": "Pulizie minori",
-        "es": "Limpieza menor",
-        "pl": "Drobne czyszczenie",
-        "uk": "Мінорний очищувач",
-        "zh-cn": "小清理"
       }
     },
     "titleLang": {

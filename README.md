@@ -35,6 +35,9 @@ If you want to support the work I would appreciate a small donation. This is 100
 use of the adapter. You find a link at the top.
 
 ## Changelog
+### 0.6.4 (2026-12-20)
+* (holomekc) Update dependencies
+
 ### 0.6.3 (2026-05-15)
 
 * (holomekc) Migrate from yarn to npm
@@ -58,10 +61,6 @@ use of the adapter. You find a link at the top.
 * (holomekc) release
 * (holomekc) yarn
 * (holomekc) update dependencies and fix missing room bug
-* Dependencies updated
-
-### 0.5.2
-
 * Dependencies updated
 
 [Older changelogs can be found there](CHANGELOG_OLD.md)

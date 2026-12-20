@@ -224,6 +224,10 @@
 
 * (holomekc) certificate generation added
 * (holomekc) first attempts to creat ioBroker objects, states, etc.
+## 0.5.2
+
+* Dependencies updated
+
 ## 0.5.1
 
 * Dependencies updated
