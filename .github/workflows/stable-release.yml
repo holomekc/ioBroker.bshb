@@ -1,0 +1,85 @@
+name: Request stable release
+
+# Opens the PR at ioBroker/ioBroker.repositories that moves this adapter's "stable" version
+# to the latest npm release, once that release has been out for MIN_DAYS without new
+# issues from users. The ioBroker team reviews and merges it.
+#
+# Needs the repository secret IOBROKER_REPOSITORIES_TOKEN: a classic personal access token
+# of the adapter owner with scope "public_repo" (to fork ioBroker.repositories and open the PR).
+# Without the secret the workflow only logs a notice.
+on:
+  schedule:
+    - cron: '0 7 * * 4' # Thursday
+  workflow_dispatch:
+
+concurrency:
+  group: stable-release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  ADAPTER: bshb
+  PACKAGE: iobroker.bshb
+  UPSTREAM: ioBroker/ioBroker.repositories
+  MIN_DAYS: 14
+
+jobs:
+  stable:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.IOBROKER_REPOSITORIES_TOKEN }}
+    steps:
+      - name: Check whether a stable update is due
+        id: check
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::notice::Secret IOBROKER_REPOSITORIES_TOKEN is not set - skipping"; exit 0
+          fi
+          latest=$(npm view "$PACKAGE" version)
+          published=$(npm view "$PACKAGE" time --json | jq -r --arg v "$latest" '.[$v]')
+          stable=$(curl -fsSL "https://raw.githubusercontent.com/$UPSTREAM/master/sources-dist-stable.json" | jq -r --arg a "$ADAPTER" '.[$a].version')
+          echo "latest=$latest (published $published), stable=$stable"
+          if [ "$latest" = "$stable" ]; then echo "::notice::stable is already $latest"; exit 0; fi
+
+          age=$(( ( $(date +%s) - $(date -d "$published" +%s) ) / 86400 ))
+          if [ "$age" -lt "$MIN_DAYS" ]; then echo "::notice::$latest is $age days old, waiting for $MIN_DAYS"; exit 0; fi
+
+          since=$(date -u -d "$published" +%Y-%m-%dT%H:%M:%SZ)
+          issues=$(gh api "repos/$GITHUB_REPOSITORY/issues?state=open&since=$since&per_page=100" \
+            --jq "[.[] | select(.pull_request == null and .user.type == \"User\" and .created_at >= \"$since\")] | length")
+          if [ "$issues" -gt 0 ]; then echo "::notice::$issues new open issue(s) since $latest - not requesting stable"; exit 0; fi
+
+          if [ -n "$(gh pr list -R "$UPSTREAM" --author @me --state open --search "$ADAPTER in:title" --json number --jq '.[].number')" ]; then
+            echo "::notice::a stable PR for $ADAPTER is already open"; exit 0
+          fi
+          echo "version=$latest" >> "$GITHUB_OUTPUT"
+
+      - name: Open PR at ioBroker.repositories
+        if: steps.check.outputs.version != ''
+        env:
+          VERSION: ${{ steps.check.outputs.version }}
+        run: |
+          me=$(gh api user --jq .login)
+          gh repo fork "$UPSTREAM" --clone=false >/dev/null 2>&1 || true
+          gh repo sync "$me/ioBroker.repositories" --source "$UPSTREAM" --branch master
+          git clone -q --depth 1 "https://x-access-token:${GH_TOKEN}@github.com/$me/ioBroker.repositories.git" repos
+          cd repos
+          branch="$ADAPTER-stable-$VERSION"
+          git checkout -q -b "$branch"
+          python3 - <<'EOF'
+          import os, pathlib, re
+          p = pathlib.Path("sources-dist-stable.json")
+          s = p.read_text(encoding="utf-8")
+          pattern = r'("%s"\s*:\s*\{[^}]*?"version"\s*:\s*")[^"]+(")' % re.escape(os.environ["ADAPTER"])
+          s, n = re.subn(pattern, r"\g<1>%s\g<2>" % os.environ["VERSION"], s, count=1)
+          assert n == 1, "adapter entry not found"
+          p.write_text(s, encoding="utf-8", newline="\n")
+          EOF
+          git -c user.name="$me" -c user.email="$(gh api user --jq '.id')+$me@users.noreply.github.com" \
+            commit -qam "Update stable version of $ADAPTER to $VERSION"
+          git push -q origin "$branch"
+          gh pr create -R "$UPSTREAM" --head "$me:$branch" \
+            --title "Update stable version of $ADAPTER to $VERSION" \
+            --body "Please update the stable version of **$ADAPTER** to **$VERSION**. It has been on npm/latest for at least $MIN_DAYS days without new issues. (Opened automatically by $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)"
