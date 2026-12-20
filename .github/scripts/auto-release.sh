@@ -27,13 +27,13 @@ while IFS= read -r s; do
 	[[ $s =~ $type_re ]] || continue
 	type=${BASH_REMATCH[1]} scope=${BASH_REMATCH[2]} breaking=${BASH_REMATCH[3]} text=${BASH_REMATCH[4]}
 	case "$type$scope" in
+		"chore(deps)" | "build(deps)" | "fix(deps)")
+			raise patch
+			deps=true
+			;;
 		feat* | fix*)
 			if [ "$type" = feat ]; then raise minor; else raise patch; fi
 			entries+=("${text^}")
-			;;
-		"chore(deps)" | "build(deps)")
-			raise patch
-			deps=true
 			;;
 	esac
 	if [ -n "$breaking" ]; then raise major; fi
