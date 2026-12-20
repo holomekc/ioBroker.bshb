@@ -1,0 +1,65 @@
+name: Auto release
+
+# Publishes a new adapter version without manual steps when release-relevant commits
+# landed since the last release (feat/fix/runtime dependency updates, see
+# .github/scripts/auto-release.sh). The changelog is generated from the commit subjects,
+# release-script translates the news and pushes commit + tag with the deploy key
+# (secret SSH_KEY; deploy keys may bypass the master ruleset, and their tag pushes trigger
+# test-and-release.yml, which runs the full test matrix and publishes to npm).
+# ioBroker picks the npm release up as "latest".
+on:
+  schedule:
+    - cron: '0 6 * * 3' # Wednesday, after Monday's Dependabot updates were merged
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Version bump (auto = derive from commits, skip if nothing relevant)
+        type: choice
+        options: [auto, patch, minor, major]
+        default: auto
+
+concurrency:
+  group: auto-release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          ssh-key: ${{ secrets.SSH_KEY }}
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.x
+          cache: npm
+
+      - name: Decide on release
+        id: decide
+        run: |
+          bump=$(bash .github/scripts/auto-release.sh "${{ inputs.bump || 'auto' }}")
+          echo "bump=$bump" >> "$GITHUB_OUTPUT"
+          if [ -z "$bump" ]; then echo "::notice::Nothing release-relevant since the last release"; fi
+
+      - name: Install, lint, build, test
+        if: steps.decide.outputs.bump != ''
+        run: |
+          npm ci
+          npm run lint
+          npm run build
+          npm test
+
+      - name: Release (version, changelog, news, tag, push)
+        if: steps.decide.outputs.bump != ''
+        env:
+          DEEPL_API_KEY: ${{ secrets.DEEPL_API_KEY }} # news translations (falls back to the ioBroker service)
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          npx release-script "${{ steps.decide.outputs.bump }}" --yes --all
+          echo "::notice::Released v$(node -p "require('./package.json').version"); test-and-release.yml publishes it to npm"

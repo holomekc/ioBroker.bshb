@@ -1,37 +1,49 @@
-# Dependabot will run on day 13 of each month at 01:58 (Europe/Berlin timezone)
+# Minor/patch updates come grouped and are merged automatically once CI is green
+# (automerge-dependabot.yml). Major updates come as single PRs and wait for review.
+# New versions wait 7 days (cooldown); security updates are not delayed.
+# Commit scopes: "chore(deps)" = runtime dependency -> auto-release.yml publishes a
+# patch release; "chore(deps-dev)" and "ci(deps)" do not trigger a release.
 version: 2
 updates:
-
-  - package-ecosystem: "npm"
+  - package-ecosystem: npm
+    directory: /
     schedule:
-      interval: "weekly"
-      time: "04:00"
-      timezone: "Europe/Berlin"
+      interval: weekly
+      day: monday
+      time: '04:00'
+      timezone: Europe/Berlin
     cooldown:
-      default: 10
-    open-pull-requests-limit: 20
-    assignees:
-      - "Author"
-    versioning-strategy: "increase"
+      default-days: 7
+    open-pull-requests-limit: 10
+    versioning-strategy: increase
     commit-message:
-      prefix: "chore(deps)"
+      prefix: chore
+      include: scope
+    groups:
+      prod-minor-patch:
+        dependency-type: production
+        update-types: [minor, patch]
+      dev-minor-patch:
+        dependency-type: development
+        update-types: [minor, patch]
     ignore:
-      - dependency-name: "@types/node"
-        versions:
-          - ">24.999.999"
-    directories:
-      - "**/*"
-
-  - package-ecosystem: "github-actions"
-    directory: "/"
+      # types follow the oldest supported Node.js (see test-and-release.yml)
+      - dependency-name: '@types/node'
+        update-types: ['version-update:semver-major']
+      - dependency-name: '@tsconfig/node22'
+        update-types: ['version-update:semver-major']
+  - package-ecosystem: github-actions
+    directory: /
     schedule:
-      interval: "weekly"
-      time: "04:00"
-      timezone: "Europe/Berlin"
+      interval: weekly
+      day: monday
+      time: '04:00'
+      timezone: Europe/Berlin
     cooldown:
-      default: 10
-    open-pull-requests-limit: 5
-    assignees:
-      - "Author"
+      default-days: 7
     commit-message:
-      prefix: "chore(deps)"
+      prefix: ci
+      include: scope
+    groups:
+      actions:
+        patterns: ['*']
