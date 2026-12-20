@@ -64,8 +64,7 @@ jobs:
   deploy:
     needs: [ check-and-lint, adapter-tests ]
 
-    # Trigger this step only for version tags: pushed by hand, or dispatched by auto-release.yml
-    # (tags pushed with GITHUB_TOKEN do not trigger workflows themselves)
+    # Trigger this step only for version tags (pushed, or re-run via workflow_dispatch on the tag)
     if: |
       contains(github.event.head_commit.message, '[skip ci]') == false &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&

@@ -3,8 +3,10 @@ name: Auto release
 # Publishes a new adapter version without manual steps when release-relevant commits
 # landed since the last release (feat/fix/runtime dependency updates, see
 # .github/scripts/auto-release.sh). The changelog is generated from the commit subjects,
-# release-script translates the news, and test-and-release.yml (dispatched on the new tag)
-# runs the full test matrix and publishes to npm. ioBroker picks it up as "latest".
+# release-script translates the news and pushes commit + tag with the deploy key
+# (secret SSH_KEY; deploy keys may bypass the master ruleset, and their tag pushes trigger
+# test-and-release.yml, which runs the full test matrix and publishes to npm).
+# ioBroker picks the npm release up as "latest".
 on:
   schedule:
     - cron: '0 6 * * 3' # Wednesday, after Monday's Dependabot updates were merged
@@ -21,8 +23,7 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: write # push release commit + tag (GitHub Actions may bypass the master ruleset)
-  actions: write # dispatch test-and-release.yml for the tag
+  contents: read
 
 jobs:
   release:
@@ -31,6 +32,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          ssh-key: ${{ secrets.SSH_KEY }}
 
       - uses: actions/setup-node@v7
         with:
@@ -60,12 +62,4 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           npx release-script "${{ steps.decide.outputs.bump }}" --yes --all
-          echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_ENV"
-
-      - name: Test matrix and publish to npm
-        if: steps.decide.outputs.bump != ''
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh workflow run test-and-release.yml --ref "v${version}"
-          echo "::notice::Released v${version}; test-and-release.yml publishes it to npm"
+          echo "::notice::Released v$(node -p "require('./package.json').version"); test-and-release.yml publishes it to npm"
