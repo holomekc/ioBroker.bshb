@@ -185,11 +185,6 @@ export class BshbDeviceHandler extends BshbHandler {
     }
   }
 
-  private requestResync(reason: string): void {
-    this.bshb.log.debug(`Request new detection: ${reason}`);
-    this.bshb.resyncRequests.next(reason);
-  }
-
   /** State object exists, without asking the database. */
   private isKnownState(id: string): boolean {
     return this.cachedStates.has(`${this.bshb.namespace}.${id}`) || this.bshb.objectCache.has(id);

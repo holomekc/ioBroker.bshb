@@ -226,8 +226,21 @@ export abstract class BshbHandler {
             map(o => o as unknown as { id: string; _bshbCreated: boolean })
           );
         } else {
-          // copy, so that the marker does not end up in the cached object
-          return of({ ...(obj as any), id, _bshbCreated: false } as { id: string; _bshbCreated: boolean });
+          const result = { ...(obj as any), id, _bshbCreated: false } as { id: string; _bshbCreated: boolean };
+          const states = (object.common as any)?.states;
+          if (!states || JSON.stringify((obj.common as any)?.states) === JSON.stringify(states)) {
+            // copy, so that the marker does not end up in the cached object
+            return of(result);
+          }
+          // value lists are generated: existing installations get updated lists, everything else stays untouched
+          return from(this.bshb.extendObject(id, { common: { states } } as any)).pipe(
+            tap(() => {
+              if (cache.loaded) {
+                cache.set(id, { ...obj, common: { ...obj.common, states } } as ioBroker.Object);
+              }
+            }),
+            map(() => result)
+          );
         }
       })
     );
@@ -272,6 +285,7 @@ export abstract class BshbHandler {
    * @param reason why a resync is needed (for logging)
    */
   protected requestResync(reason: string): void {
+    this.bshb.log.debug(`Request new detection: ${reason}`);
     this.bshb.resyncRequests.next(reason);
   }
 

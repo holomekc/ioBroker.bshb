@@ -202,6 +202,29 @@ describe('BshbHandler', () => {
       expect(adapter.objectCache.has('dev.ch')).to.equal(true);
       expect(adapter.objects.get('dev.ch')).to.deep.equal(obj);
     });
+
+    it('adds new value lists to existing states, keeps everything else', async () => {
+      adapter.objects.set('dev.s', { type: 'state', common: { name: 'mine', role: 'state' }, native: { x: 1 } });
+      await adapter.objectCache.load(adapter as any);
+      const states = { A: 'A', B: 'B' };
+
+      await run(
+        handler.setObjectNotExistsAsync('dev.s', {
+          type: 'state',
+          common: { name: 'generated', role: 'state', states },
+          native: {},
+        } as any)
+      );
+      await run(
+        handler.setObjectNotExistsAsync('dev.s', { type: 'state', common: { name: 'g', role: 'state', states } } as any)
+      );
+
+      const obj = adapter.objects.get('dev.s');
+      expect(obj.common).to.deep.equal({ name: 'mine', role: 'state', states });
+      expect(obj.native).to.deep.equal({ x: 1 });
+      expect(adapter.objectCache.get('dev.s')?.common).to.deep.equal({ name: 'mine', role: 'state', states });
+      expect(adapter.setObjectCalls).to.equal(0);
+    });
   });
 
   describe('updateState', () => {
