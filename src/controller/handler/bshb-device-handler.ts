@@ -431,23 +431,30 @@ export class BshbDeviceHandler extends BshbHandler {
             this.bshb.setObject(device.id, { type: 'device', common: { name: name }, native: { device: device } })
           ).pipe(map(() => true));
         }
-        if (!obj.native?.device) {
+        const repair = !obj.native?.device;
+        if (!repair && BshbDeviceHandler.sameDevice(obj.native.device, device)) {
+          return of(false);
+        }
+        if (repair) {
           this.bshb.log.info(`Repair device object ${device.id}: controller data was missing`);
-          return from(this.bshb.extendObject(device.id, { common: { name: name }, native: { device: device } })).pipe(
-            map(() => false)
-          );
         }
-        if (JSON.stringify(obj.native.device) !== JSON.stringify(device)) {
-          // follow renames in the Bosch app unless the user gave the object an own name
-          const generatedName = obj.common?.name === this.getDeviceName(obj.native.device);
-          const update = generatedName
-            ? { common: { name: name }, native: { device: device } }
-            : { native: { device: device } };
-          return from(this.bshb.extendObject(device.id, update)).pipe(map(() => false));
-        }
-        return of(false);
+        // follow renames in the Bosch app unless the user gave the object an own name
+        const generatedName = repair || obj.common?.name === this.getDeviceName(obj.native.device);
+        // setObject replaces native.device completely (extendObject would keep keys the controller dropped)
+        return from(
+          this.bshb.setObject(device.id, {
+            ...obj,
+            common: generatedName ? { ...obj.common, name: name } : obj.common,
+            native: { ...obj.native, device: device },
+          } as ioBroker.SettableObject)
+        ).pipe(map(() => false));
       })
     );
+  }
+
+  /** Same controller data, ignoring the frequently changing status (kept up to date by its own state). */
+  private static sameDevice(a: any, b: any): boolean {
+    return JSON.stringify({ ...a, status: undefined }) === JSON.stringify({ ...b, status: undefined });
   }
 
   private importChannels(device: any, deviceService: any): Observable<void> {
