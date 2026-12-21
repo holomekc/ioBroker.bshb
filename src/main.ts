@@ -16,6 +16,7 @@ import {
 import { Migration } from './migration';
 import { Utils } from './utils';
 import { ClientCert } from './client-cert';
+import { ObjectCache } from './object-cache';
 import { BshbError, BshbErrorType, BshbUtils } from 'bosch-smart-home-bridge';
 import { LogLevel } from './log-level';
 import * as fs from 'node:fs';
@@ -31,6 +32,10 @@ export class Bshb extends utils.Adapter {
   private pollTimeout: Timeout | null = null;
   private startPollingTimeout: Timeout | null = null;
   public alive = new Subject<boolean>();
+  /** All adapter objects, loaded by the controller before detection (see ObjectCache). */
+  public readonly objectCache = new ObjectCache();
+  /** Handlers request a new detection run here (reason as text), e.g. when an unknown device shows up. */
+  public readonly resyncRequests = new Subject<string>();
 
   public constructor(options: Partial<utils.AdapterOptions> = {}) {
     super({

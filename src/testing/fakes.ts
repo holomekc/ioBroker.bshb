@@ -1,4 +1,5 @@
-import { of } from 'rxjs';
+import { of, Subject } from 'rxjs';
+import { ObjectCache } from '../object-cache';
 
 /**
  * In-memory stand-ins for the adapter and the bridge, for handler unit tests.
@@ -9,6 +10,10 @@ export class FakeAdapter {
   objects = new Map<string, any>();
   states = new Map<string, any>();
   logs: { level: string; msg: string }[] = [];
+  objectCache = new ObjectCache();
+  resyncRequests = new Subject<string>();
+  alive = new Subject<boolean>();
+  config: any = { rateLimit: 1000 };
 
   log = {
     silly: (msg: string) => this.logs.push({ level: 'silly', msg }),
@@ -40,6 +45,30 @@ export class FakeAdapter {
       return target;
     };
     this.objects.set(id, merge(this.objects.get(id) ?? {}, structuredClone(obj)));
+    return { id };
+  }
+
+  async getAdapterObjectsAsync(): Promise<Record<string, any>> {
+    return Object.fromEntries(
+      [...this.objects.entries()].map(([id, obj]) => [
+        `${this.namespace}.${id}`,
+        { ...structuredClone(obj), _id: `${this.namespace}.${id}` },
+      ])
+    );
+  }
+
+  async delObjectAsync(id: string, options?: { recursive?: boolean }): Promise<void> {
+    this.objects.delete(id);
+    if (options?.recursive) {
+      [...this.objects.keys()].filter(k => k.startsWith(`${id}.`)).forEach(k => this.objects.delete(k));
+    }
+  }
+
+  async setStateChangedAsync(id: string, state: any): Promise<any> {
+    const old = this.states.get(id);
+    if (!old || old.val !== state.val || old.ack !== state.ack) {
+      this.states.set(id, state);
+    }
     return { id };
   }
 
