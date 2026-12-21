@@ -1,4 +1,4 @@
-import { filter, from, map, mergeMap, Observable, of, Subject, switchMap, take, tap } from 'rxjs';
+import { catchError, filter, from, map, mergeMap, Observable, of, Subject, switchMap, take, tap, timeout } from 'rxjs';
 import { BshbHandler } from './bshb-handler';
 import { BshbDefinition } from '../../bshb-definition';
 import * as utils from '@iobroker/adapter-core';
@@ -10,6 +10,12 @@ export class BshbBackupHandler extends BshbHandler {
   private backupRegex = /bshb\.\d+\.backup\.(createBackup|deleteBackup)/;
 
   private backupStatus$ = new Subject<string>();
+
+  /**
+   * Creating a backup runs inside the serial write queue of the controller. Without a limit a lost READY event
+   * would block all write commands forever.
+   */
+  protected readyTimeoutMs = 10 * 60 * 1000;
 
   name(): string {
     return 'backupHandler';
@@ -83,7 +89,12 @@ export class BshbBackupHandler extends BshbHandler {
               return from(this.bshb.setState(id, { val: false, ack: true }));
             }),
             tap(this.handleBshcUpdateError(`id=${id}`)),
-            map(() => true)
+            map(() => true),
+            catchError(() => {
+              // already logged above; reset the switch so a new attempt is possible
+              this.bshb.setState(id, { val: false, ack: true });
+              return of(true);
+            })
           );
         } else {
           this.bshb.log.debug('Delete backup from controller triggered');
@@ -114,7 +125,13 @@ export class BshbBackupHandler extends BshbHandler {
     this.bshb.log.debug('[Backup] Backup creation triggered. Waiting for READY state');
     return this.backupStatus$.pipe(
       filter(status => status === 'READY'),
-      take(1)
+      take(1),
+      timeout({
+        first: this.readyTimeoutMs,
+        with: () => {
+          throw new Error(`[Backup] READY state not received within ${Math.round(this.readyTimeoutMs / 1000)}s.`);
+        },
+      })
     );
   }
 
