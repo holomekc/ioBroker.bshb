@@ -1,5 +1,5 @@
 import { BshbHandler } from './bshb-handler';
-import { from, mergeMap, Observable, of, switchMap, tap } from 'rxjs';
+import { forkJoin, from, last, mergeMap, Observable, of, switchMap, tap } from 'rxjs';
 import { BshbDefinition } from '../../bshb-definition';
 
 export class BshbRoomHandler extends BshbHandler {
@@ -17,42 +17,58 @@ export class BshbRoomHandler extends BshbHandler {
   handleBshcUpdate(resultEntry: any): boolean {
     // {"iconId":"icon_room_living_room","extProperties":{"humidity":"81.5"},"@type":"room","name":"Wohnzimmer","id":"hz_2"}
     if (resultEntry['@type'] === 'room') {
-      const idPrefix = `rooms.${resultEntry.id}`;
-
-      Object.keys(resultEntry).forEach(key => {
-        const id = `${idPrefix}.${key}`;
-
-        if (key === 'extProperties') {
-          this.handleExtPropertiesUpdate(idPrefix, resultEntry[key]);
-        } else {
-          this.handleDefaultUpdate(idPrefix, id, resultEntry, key);
-        }
-      });
+      this.updateRoom(resultEntry).subscribe(this.handleBshcUpdateError(`id=rooms.${resultEntry.id}`));
+      return true;
     }
     return false;
   }
 
-  private handleDefaultUpdate(roomId: string, id: string, resultEntry: any, key: string) {
-    from(this.bshb.getObjectAsync(id))
-      .pipe(
-        switchMap(obj => {
-          if (obj) {
-            this.bshb.setState(id, {
-              val: this.mapValueToStorage(resultEntry[key]),
-              ack: true,
-            });
-            return of(undefined);
-          } else {
-            return this.addRoom(resultEntry);
-          }
-        })
-      )
-      .subscribe(this.handleBshcUpdateError(`id=${roomId}, key=${key}`));
+  private updateRoom(room: any): Observable<any> {
+    const roomId = `rooms.${room.id}`;
+    return from(this.bshb.getObjectAsync(roomId)).pipe(
+      switchMap(obj => {
+        if (!obj) {
+          // new room: names and enums of devices in this room have to follow
+          return this.addRoom(room).pipe(
+            last(undefined, undefined),
+            tap(() => this.bshb.resyncRequests.next(`new room ${room.id}`))
+          );
+        }
+
+        const renamed = typeof room.name === 'string' && obj.common?.name !== room.name;
+        const rename: Observable<unknown> = renamed
+          ? from(this.bshb.extendObject(roomId, { common: { name: room.name } })).pipe(
+              tap(() => this.addRoomEnum(room.name, 'rooms', room.id)),
+              tap(() => this.bshb.resyncRequests.next(`room ${room.id} renamed`))
+            )
+          : of(undefined);
+
+        return rename.pipe(switchMap(() => this.updateRoomStates(room)));
+      })
+    );
   }
 
-  private handleExtPropertiesUpdate(roomId: string, extProperties: any) {
-    from(Object.keys(extProperties)).pipe(
-      tap(key => this.handleDefaultUpdate(roomId, `${roomId}.${key}`, extProperties, key))
+  private updateRoomStates(room: any): Observable<any> {
+    const ext = room.extProperties ?? {};
+    const updates = [
+      ...Object.keys(room)
+        .filter(key => key !== '@type' && key !== 'id' && key !== 'extProperties')
+        .map(key => this.updateState(`rooms.${room.id}.${key}`, room[key], () => this.importState(key, room))),
+      ...Object.keys(ext).map(key =>
+        this.updateState(`rooms.${room.id}.${key}`, ext[key], () => this.addExtProperties(key, room))
+      ),
+    ];
+    return updates.length ? forkJoin(updates) : of(undefined);
+  }
+
+  private updateState(id: string, value: any, create: () => Observable<any>): Observable<any> {
+    return from(this.bshb.getObjectAsync(id)).pipe(
+      switchMap(obj => {
+        if (obj) {
+          return from(this.bshb.setStateChangedAsync(id, { val: this.mapValueToStorage(value), ack: true }));
+        }
+        return create().pipe(last(undefined, undefined));
+      })
     );
   }
 
