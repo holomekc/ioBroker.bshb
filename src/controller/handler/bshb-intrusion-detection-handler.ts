@@ -11,7 +11,9 @@ export class BshbIntrusionDetectionHandler extends BshbHandler {
     if (resultEntry.id === 'IntrusionDetectionControl') {
       const activeProfile = resultEntry.state?.activeProfile;
       const state = resultEntry.state?.value;
-      this.detectIntrusionDetectionControl(activeProfile, state).subscribe();
+      this.detectIntrusionDetectionControl(activeProfile, state).subscribe(
+        this.handleBshcUpdateError(`id=${resultEntry.id}`)
+      );
 
       return true;
     } else if (

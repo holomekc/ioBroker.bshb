@@ -51,6 +51,10 @@ export class BshbWaterAlarmHandler extends BshbHandler {
 
     if (match) {
       if (id === `${this.bshb.namespace}.waterAlarm.waterAlarmSystemState.mute`) {
+        if (!state.val) {
+          // resetting mute must not mute the alarm
+          return of(true);
+        }
         result = this.getBshcClient()
           .muteWaterAlarm({ timeout: this.long_timeout })
           .pipe(

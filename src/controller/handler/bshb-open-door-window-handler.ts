@@ -1,8 +1,42 @@
 import { BshbHandler } from './bshb-handler';
-import { concat, Observable, of, switchMap, tap } from 'rxjs';
-import { BshbResponse } from 'bosch-smart-home-bridge';
+import { BoschSmartHomeBridge, BshbResponse } from 'bosch-smart-home-bridge';
+import {
+  catchError,
+  concat,
+  debounce,
+  EMPTY,
+  map,
+  Observable,
+  of,
+  Subject,
+  switchMap,
+  takeUntil,
+  tap,
+  timer,
+} from 'rxjs';
+import { Bshb } from '../../main';
 
 export class BshbOpenDoorWindowHandler extends BshbHandler {
+  /** shutter contacts often change in bursts (several windows, device updates); refresh once per burst */
+  protected refreshDebounceMs = 1000;
+  private refresh$ = new Subject<string>();
+
+  constructor(bshb: Bshb, boschSmartHomeBridge: BoschSmartHomeBridge) {
+    super(bshb, boschSmartHomeBridge);
+    this.refresh$
+      .pipe(
+        debounce(() => timer(this.refreshDebounceMs)),
+        switchMap(reason =>
+          this.detectOpenDoorsAndWindows().pipe(
+            tap(this.handleBshcUpdateError(reason)),
+            catchError(() => EMPTY)
+          )
+        ),
+        takeUntil(this.bshb.alive)
+      )
+      .subscribe();
+  }
+
   public handleDetection(): Observable<void> {
     return this.detectOpenDoorsAndWindows().pipe(
       tap({
@@ -25,9 +59,7 @@ export class BshbOpenDoorWindowHandler extends BshbHandler {
     if (condition1 || condition2) {
       this.bshb.log.debug('Updating open doors/windows state...');
 
-      this.detectOpenDoorsAndWindows().subscribe(
-        this.handleBshcUpdateError(`condition1=${condition1}, condition2=${condition2}`)
-      );
+      this.refresh$.next(`condition1=${condition1}, condition2=${condition2}`);
       return true;
     }
     return false;
@@ -42,7 +74,7 @@ export class BshbOpenDoorWindowHandler extends BshbHandler {
     return this.getBshcClient()
       .getOpenWindows({ timeout: this.long_timeout })
       .pipe(
-        tap(() =>
+        switchMap(result =>
           this.setObjectNotExistsAsync('openDoorsAndWindows', {
             type: 'folder',
             common: {
@@ -52,7 +84,7 @@ export class BshbOpenDoorWindowHandler extends BshbHandler {
             native: {
               id: 'openDoorsAndWindows',
             },
-          })
+          }).pipe(map(() => result))
         ),
         switchMap(result => {
           const idPrefix = 'openDoorsAndWindows.';

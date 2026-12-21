@@ -106,7 +106,7 @@ export class BshbUserDefinedStatesHandler extends BshbHandler {
   private deleteMissingUserDefinedStates(userDefinedStates: any[]): Observable<void> {
     return from(this.bshb.getStatesOfAsync('userDefinedStates', '')).pipe(
       switchMap(objects => from(objects)),
-      switchMap(object => {
+      mergeMap(object => {
         let found = false;
         for (let i = 0; i < userDefinedStates.length; i++) {
           if (object.native.id === userDefinedStates[i].id) {

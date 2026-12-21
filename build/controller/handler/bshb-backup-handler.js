@@ -46,6 +46,11 @@ const node_path_1 = __importDefault(require("node:path"));
 class BshbBackupHandler extends bshb_handler_1.BshbHandler {
     backupRegex = /bshb\.\d+\.backup\.(createBackup|deleteBackup)/;
     backupStatus$ = new rxjs_1.Subject();
+    /**
+     * Creating a backup runs inside the serial write queue of the controller. Without a limit a lost READY event
+     * would block all write commands forever.
+     */
+    readyTimeoutMs = 10 * 60 * 1000;
     name() {
         return 'backupHandler';
     }
@@ -99,7 +104,11 @@ class BshbBackupHandler extends bshb_handler_1.BshbHandler {
                     result = this.createBackup().pipe((0, rxjs_1.switchMap)(() => this.waitForReadyState()), (0, rxjs_1.switchMap)(() => this.getBackup()), (0, rxjs_1.switchMap)(response => this.storeBackupFile(response)), (0, rxjs_1.switchMap)(() => this.deleteBackupFromController()), (0, rxjs_1.switchMap)(() => {
                         this.bshb.log.debug('[Backup] Backup file stores. Delete file on controller.');
                         return (0, rxjs_1.from)(this.bshb.setState(id, { val: false, ack: true }));
-                    }), (0, rxjs_1.tap)(this.handleBshcUpdateError(`id=${id}`)), (0, rxjs_1.map)(() => true));
+                    }), (0, rxjs_1.tap)(this.handleBshcUpdateError(`id=${id}`)), (0, rxjs_1.map)(() => true), (0, rxjs_1.catchError)(() => {
+                        // already logged above; reset the switch so a new attempt is possible
+                        this.bshb.setState(id, { val: false, ack: true });
+                        return (0, rxjs_1.of)(true);
+                    }));
                 }
                 else {
                     this.bshb.log.debug('Delete backup from controller triggered');
@@ -122,7 +131,12 @@ class BshbBackupHandler extends bshb_handler_1.BshbHandler {
     }
     waitForReadyState() {
         this.bshb.log.debug('[Backup] Backup creation triggered. Waiting for READY state');
-        return this.backupStatus$.pipe((0, rxjs_1.filter)(status => status === 'READY'), (0, rxjs_1.take)(1));
+        return this.backupStatus$.pipe((0, rxjs_1.filter)(status => status === 'READY'), (0, rxjs_1.take)(1), (0, rxjs_1.timeout)({
+            first: this.readyTimeoutMs,
+            with: () => {
+                throw new Error(`[Backup] READY state not received within ${Math.round(this.readyTimeoutMs / 1000)}s.`);
+            },
+        }));
     }
     getBackup() {
         this.bshb.log.debug('[Backup] READY state received. Downloading data.');

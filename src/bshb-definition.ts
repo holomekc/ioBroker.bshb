@@ -8,6 +8,7 @@ import { ROLES } from './definition/roles';
 import { FUNCTIONS } from './definition/function';
 import { UNITS } from './definition/units';
 import { STATES } from './definition/states';
+import { GENERATED_STATES } from './definition/states-generated';
 import { WRITE } from './definition/write';
 
 export class BshbDefinition {
@@ -99,17 +100,33 @@ export class BshbDefinition {
     return undefined;
   }
 
+  private static readonly generatedStatesCache = new Map<string, Record<string, string>>();
+
+  /**
+   * Get allowed values of a bsh device state. Hand-written lists win, otherwise
+   * the list generated from the public schema is used (value maps to itself).
+   *
+   * @param type
+   *        '@type' of bsh
+   * @param key
+   *        key of a device state
+   */
   static determineStates(type: any, key: string): Record<string, string> | string | undefined {
-    const stateType = STATES[type];
-
-    if (stateType !== null && typeof stateType !== 'undefined') {
-      const state = stateType[key];
-
-      if (state !== null && typeof state !== 'undefined') {
-        return state;
-      }
+    const state = STATES[type]?.[key];
+    if (state !== null && typeof state !== 'undefined') {
+      return state;
     }
 
-    return undefined;
+    if (!Object.hasOwn(GENERATED_STATES, type) || !Object.hasOwn(GENERATED_STATES[type], key)) {
+      return undefined;
+    }
+
+    const cacheKey = `${type}.${key}`;
+    let generated = BshbDefinition.generatedStatesCache.get(cacheKey);
+    if (!generated) {
+      generated = Object.fromEntries(GENERATED_STATES[type][key].map(value => [value, value]));
+      BshbDefinition.generatedStatesCache.set(cacheKey, generated);
+    }
+    return generated;
   }
 }

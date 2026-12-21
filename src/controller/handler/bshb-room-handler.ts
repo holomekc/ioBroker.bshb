@@ -1,5 +1,5 @@
 import { BshbHandler } from './bshb-handler';
-import { from, mergeMap, Observable, of, switchMap, tap } from 'rxjs';
+import { catchError, defer, forkJoin, from, last, mergeMap, Observable, of, switchMap, tap } from 'rxjs';
 import { BshbDefinition } from '../../bshb-definition';
 
 export class BshbRoomHandler extends BshbHandler {
@@ -17,42 +17,97 @@ export class BshbRoomHandler extends BshbHandler {
   handleBshcUpdate(resultEntry: any): boolean {
     // {"iconId":"icon_room_living_room","extProperties":{"humidity":"81.5"},"@type":"room","name":"Wohnzimmer","id":"hz_2"}
     if (resultEntry['@type'] === 'room') {
-      const idPrefix = `rooms.${resultEntry.id}`;
-
-      Object.keys(resultEntry).forEach(key => {
-        const id = `${idPrefix}.${key}`;
-
-        if (key === 'extProperties') {
-          this.handleExtPropertiesUpdate(idPrefix, resultEntry[key]);
-        } else {
-          this.handleDefaultUpdate(idPrefix, id, resultEntry, key);
-        }
-      });
+      this.updateRoom(resultEntry).subscribe(this.handleBshcUpdateError(`id=rooms.${resultEntry.id}`));
+      return true;
     }
     return false;
   }
 
-  private handleDefaultUpdate(roomId: string, id: string, resultEntry: any, key: string) {
-    from(this.bshb.getObjectAsync(id))
-      .pipe(
-        switchMap(obj => {
-          if (obj) {
-            this.bshb.setState(id, {
-              val: this.mapValueToStorage(resultEntry[key]),
-              ack: true,
-            });
-            return of(undefined);
-          } else {
-            return this.addRoom(resultEntry);
-          }
-        })
-      )
-      .subscribe(this.handleBshcUpdateError(`id=${roomId}, key=${key}`));
+  private updateRoom(room: any): Observable<any> {
+    const roomId = `rooms.${room.id}`;
+    return from(this.bshb.getObjectAsync(roomId)).pipe(
+      switchMap(obj => {
+        if (!obj) {
+          // new room: names and enums of devices in this room have to follow
+          return this.addRoom(room).pipe(
+            last(undefined, undefined),
+            tap(() => this.bshb.resyncRequests.next(`new room ${room.id}`))
+          );
+        }
+
+        return this.renameIfNeeded(room, obj).pipe(switchMap(() => this.updateRoomStates(room)));
+      })
+    );
   }
 
-  private handleExtPropertiesUpdate(roomId: string, extProperties: any) {
-    from(Object.keys(extProperties)).pipe(
-      tap(key => this.handleDefaultUpdate(roomId, `${roomId}.${key}`, extProperties, key))
+  /**
+   * Room renamed in the Bosch app: rename the folder and move the members of this adapter from the room enum with
+   * the old name to the one with the new name (room enums are keyed by name). Members of other adapters stay.
+   */
+  private renameIfNeeded(room: any, obj: { common?: { name?: ioBroker.StringOrTranslated } }): Observable<unknown> {
+    const oldName = typeof obj.common?.name === 'string' ? obj.common.name.trim() : '';
+    const newName = typeof room.name === 'string' ? room.name.trim() : '';
+    if (!newName || obj.common?.name === room.name) {
+      return of(undefined);
+    }
+    this.bshb.log.info(`Room ${room.id} renamed from "${oldName}" to "${newName}"`);
+    return from(this.bshb.extendObject(`rooms.${room.id}`, { common: { name: room.name } })).pipe(
+      switchMap(() => (oldName && oldName !== newName ? this.moveRoomEnumMembers(oldName, newName) : of(undefined))),
+      tap(() => this.requestResync(`room ${room.id} renamed`))
+    );
+  }
+
+  private moveRoomEnumMembers(oldName: string, newName: string): Observable<void> {
+    const prefix = `${this.bshb.namespace}.`;
+    return defer(async () => {
+      const oldEnum = await this.bshb.getForeignObjectAsync(`enum.rooms.${oldName}`);
+      const members: string[] = oldEnum?.common?.members ?? [];
+      const own = members.filter(member => member.startsWith(prefix));
+      if (!oldEnum || own.length === 0) {
+        return;
+      }
+      const newId = `enum.rooms.${newName}`;
+      const newEnum = await this.bshb.getForeignObjectAsync(newId);
+      const newMembers: string[] = newEnum?.common?.members ?? [];
+      await this.bshb.setForeignObjectAsync(
+        newId,
+        newEnum
+          ? ({ ...newEnum, common: { ...newEnum.common, members: [...new Set([...newMembers, ...own])] } } as any)
+          : ({ type: 'enum', common: { name: newName, members: own }, native: {} } as any)
+      );
+      await this.bshb.setForeignObjectAsync(`enum.rooms.${oldName}`, {
+        ...oldEnum,
+        common: { ...oldEnum.common, members: members.filter(member => !member.startsWith(prefix)) },
+      } as any);
+    }).pipe(
+      catchError(err => {
+        this.logWarn(`Could not move room enum members from "${oldName}" to "${newName}"`, err);
+        return of(undefined);
+      })
+    );
+  }
+
+  private updateRoomStates(room: any): Observable<any> {
+    const ext = room.extProperties ?? {};
+    const updates = [
+      ...Object.keys(room)
+        .filter(key => key !== '@type' && key !== 'id' && key !== 'extProperties')
+        .map(key => this.updateOrCreateState(`rooms.${room.id}.${key}`, room[key], () => this.importState(key, room))),
+      ...Object.keys(ext).map(key =>
+        this.updateOrCreateState(`rooms.${room.id}.${key}`, ext[key], () => this.addExtProperties(key, room))
+      ),
+    ];
+    return updates.length ? forkJoin(updates) : of(undefined);
+  }
+
+  private updateOrCreateState(id: string, value: any, create: () => Observable<any>): Observable<any> {
+    return from(this.bshb.getObjectAsync(id)).pipe(
+      switchMap(obj => {
+        if (obj) {
+          return from(this.bshb.setStateChangedAsync(id, { val: this.mapValueToStorage(value), ack: true }));
+        }
+        return create().pipe(last(undefined, undefined));
+      })
     );
   }
 
@@ -87,6 +142,8 @@ export class BshbRoomHandler extends BshbHandler {
       },
       native: {},
     }).pipe(
+      // renamed while the adapter was not running
+      switchMap(result => (result._bshbCreated ? of(undefined) : this.renameIfNeeded(room, result as any))),
       tap(() => this.addRoomEnum(room.name, 'rooms', room.id)),
       mergeMap(() => from(Object.keys(room))),
       mergeMap(key => this.importState(key, room))

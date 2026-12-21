@@ -117,7 +117,7 @@ export class BshbScenarioHandler extends BshbHandler {
   private deleteMissingScenarios(scenarios: any[]): Observable<void> {
     return from(this.bshb.getStatesOfAsync('scenarios', '')).pipe(
       switchMap(objects => from(objects)),
-      switchMap(object => {
+      mergeMap(object => {
         let found = false;
         for (let i = 0; i < scenarios.length; i++) {
           if (object.native.id === scenarios[i].id) {

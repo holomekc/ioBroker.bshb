@@ -4,6 +4,15 @@ exports.BshbOpenDoorWindowHandler = void 0;
 const bshb_handler_1 = require("./bshb-handler");
 const rxjs_1 = require("rxjs");
 class BshbOpenDoorWindowHandler extends bshb_handler_1.BshbHandler {
+    /** shutter contacts often change in bursts (several windows, device updates); refresh once per burst */
+    refreshDebounceMs = 1000;
+    refresh$ = new rxjs_1.Subject();
+    constructor(bshb, boschSmartHomeBridge) {
+        super(bshb, boschSmartHomeBridge);
+        this.refresh$
+            .pipe((0, rxjs_1.debounce)(() => (0, rxjs_1.timer)(this.refreshDebounceMs)), (0, rxjs_1.switchMap)(reason => this.detectOpenDoorsAndWindows().pipe((0, rxjs_1.tap)(this.handleBshcUpdateError(reason)), (0, rxjs_1.catchError)(() => rxjs_1.EMPTY))), (0, rxjs_1.takeUntil)(this.bshb.alive))
+            .subscribe();
+    }
     handleDetection() {
         return this.detectOpenDoorsAndWindows().pipe((0, rxjs_1.tap)({
             subscribe: () => this.bshb.log.info('Start detecting open doors/windows...'),
@@ -19,7 +28,7 @@ class BshbOpenDoorWindowHandler extends bshb_handler_1.BshbHandler {
             resultEntry.deviceServiceIds.includes('ShutterContact');
         if (condition1 || condition2) {
             this.bshb.log.debug('Updating open doors/windows state...');
-            this.detectOpenDoorsAndWindows().subscribe(this.handleBshcUpdateError(`condition1=${condition1}, condition2=${condition2}`));
+            this.refresh$.next(`condition1=${condition1}, condition2=${condition2}`);
             return true;
         }
         return false;
@@ -31,7 +40,7 @@ class BshbOpenDoorWindowHandler extends bshb_handler_1.BshbHandler {
     detectOpenDoorsAndWindows() {
         return this.getBshcClient()
             .getOpenWindows({ timeout: this.long_timeout })
-            .pipe((0, rxjs_1.tap)(() => this.setObjectNotExistsAsync('openDoorsAndWindows', {
+            .pipe((0, rxjs_1.switchMap)(result => this.setObjectNotExistsAsync('openDoorsAndWindows', {
             type: 'folder',
             common: {
                 name: 'Open Doors / Windows',
@@ -40,7 +49,7 @@ class BshbOpenDoorWindowHandler extends bshb_handler_1.BshbHandler {
             native: {
                 id: 'openDoorsAndWindows',
             },
-        })), (0, rxjs_1.switchMap)(result => {
+        }).pipe((0, rxjs_1.map)(() => result))), (0, rxjs_1.switchMap)(result => {
             const idPrefix = 'openDoorsAndWindows.';
             const observables = [];
             observables.push(this.setAllState(idPrefix, result));
