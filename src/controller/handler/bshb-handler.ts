@@ -1,6 +1,19 @@
 import { Bshb } from '../../main';
 import { BoschSmartHomeBridge } from 'bosch-smart-home-bridge';
-import { concatMap, from, map, Observable, Observer, of, Subject, switchMap, tap } from 'rxjs';
+import {
+  catchError,
+  concatMap,
+  defer,
+  EMPTY,
+  from,
+  map,
+  Observable,
+  Observer,
+  of,
+  Subject,
+  switchMap,
+  tap,
+} from 'rxjs';
 import { Utils } from '../../utils';
 
 /**
@@ -38,21 +51,25 @@ export abstract class BshbHandler {
     this.enumChain
       .pipe(
         concatMap(enumObj => {
-          if (enumObj.itemId) {
-            return from(
-              this.bshb.addStateToEnumAsync(
-                enumObj.type,
-                enumObj.name,
-                enumObj.deviceId,
-                enumObj.deviceServiceId,
-                enumObj.itemId
-              )
-            );
-          } else {
-            return from(
-              this.bshb.addChannelToEnumAsync(enumObj.type, enumObj.name, enumObj.deviceId, enumObj.deviceServiceId)
-            );
-          }
+          const target = [enumObj.deviceId, enumObj.deviceServiceId, enumObj.itemId].filter(Boolean).join('.');
+          // defer, so that a synchronous throw is caught per item as well
+          return defer(() =>
+            enumObj.itemId
+              ? this.bshb.addStateToEnumAsync(
+                  enumObj.type,
+                  enumObj.name,
+                  enumObj.deviceId,
+                  enumObj.deviceServiceId,
+                  enumObj.itemId
+                )
+              : this.bshb.addChannelToEnumAsync(enumObj.type, enumObj.name, enumObj.deviceId, enumObj.deviceServiceId)
+          ).pipe(
+            // one failing assignment must not stop all following ones
+            catchError(err => {
+              this.logWarn(`Could not add "${target}" to enum ${enumObj.type} "${enumObj.name}"`, err);
+              return EMPTY;
+            })
+          );
         })
       )
       .subscribe({
@@ -123,9 +140,8 @@ export abstract class BshbHandler {
   }
 
   public mapValueToStorage(value: any): any {
-    if (typeof value === 'object') {
-      return JSON.stringify(value);
-    } else if (Array.isArray(value)) {
+    // arrays are objects as well. null is a valid state value and must not become the string "null"
+    if (value !== null && typeof value === 'object') {
       return JSON.stringify(value);
     }
     return value;
@@ -135,7 +151,7 @@ export abstract class BshbHandler {
     return new Observable<any>(subscriber => {
       if (typeof value === 'string') {
         // in case we see a string we check object.common.type for array or object.
-        this.bshb.getObject(id, (_error, object) => {
+        const handleObject = (object: ioBroker.Object | null | undefined) => {
           if (
             object &&
             object.common &&
@@ -160,7 +176,14 @@ export abstract class BshbHandler {
           // If condition does not apply or something went wrong we continue with untouched value.
           subscriber.next(value);
           subscriber.complete();
-        });
+        };
+
+        const cached = this.bshb.objectCache.loaded ? this.bshb.objectCache.get(id) : undefined;
+        if (cached) {
+          handleObject(cached);
+        } else {
+          this.bshb.getObject(id, (_error, object) => handleObject(object));
+        }
       } else {
         // No string so no mapping
         subscriber.next(value);
@@ -182,11 +205,20 @@ export abstract class BshbHandler {
     object: ioBroker.SettableObject,
     options?: unknown
   ): Observable<{ id: string; _bshbCreated: boolean }> {
-    return from(this.bshb.getObjectAsync(id, options)).pipe(
+    const cache = this.bshb.objectCache;
+    // with a loaded cache all objects of this instance are known: no database read needed
+    const existing: Observable<ioBroker.Object | null | undefined> = cache.loaded
+      ? of(cache.get(id))
+      : from(this.bshb.getObjectAsync(id, options));
+
+    return existing.pipe(
       switchMap(obj => {
         if (!obj) {
           return from(this.bshb.setObject(id, object)).pipe(
             tap(o => {
+              if (cache.loaded) {
+                cache.set(id, object);
+              }
               if (o) {
                 (o as any)._bshbCreated = true;
               }
@@ -194,33 +226,53 @@ export abstract class BshbHandler {
             map(o => o as unknown as { id: string; _bshbCreated: boolean })
           );
         } else {
-          (obj as any)._bshbCreated = false;
-          return of(obj as unknown as { id: string; _bshbCreated: boolean });
+          // copy, so that the marker does not end up in the cached object
+          return of({ ...(obj as any), id, _bshbCreated: false } as { id: string; _bshbCreated: boolean });
         }
       })
     );
   }
 
-  public setInitialStateValueIfNotSet(id: string, state: ioBroker.State | null | undefined, value: any) {
-    if (state) {
-      return this.mapValueFromStorage(id, state.val).pipe(
-        tap(value => {
-          if (value !== value) {
-            // only set again if a change is detected.
-            this.bshb.setState(id, {
-              val: this.mapValueToStorage(value),
-              ack: true,
-            });
-          }
-        }),
-        switchMap(() => of(undefined))
+  public setInitialStateValueIfNotSet(
+    id: string,
+    state: ioBroker.State | null | undefined,
+    value: any
+  ): Observable<undefined> {
+    const val = this.mapValueToStorage(value);
+    // only set again if a change is detected (or the value was never acknowledged).
+    if (!state || state.val !== val || !state.ack) {
+      // we do not wait, but a failed write must not end up as unhandled rejection
+      Promise.resolve(this.bshb.setState(id, { val: val, ack: true })).catch(err =>
+        this.logWarn(`Could not set state "${id}"`, err)
       );
-    } else {
-      // no previous state so we set it
-      this.bshb.setState(id, { val: this.mapValueToStorage(value), ack: true });
-      // we do not wait
-      return of(undefined);
     }
+    return of(undefined);
+  }
+
+  /**
+   * Write the value (mapped to storage, ack true) only if it differs from the current state.
+   * No prior getStateAsync needed. Errors are logged, the observable always completes.
+   *
+   * @param id id of the state
+   * @param value value as received from the controller
+   */
+  protected updateState(id: string, value: any): Observable<void> {
+    return from(this.bshb.setStateChangedAsync(id, { val: this.mapValueToStorage(value), ack: true })).pipe(
+      map(() => undefined),
+      catchError(err => {
+        this.logWarn(`Could not update state "${id}"`, err);
+        return of(undefined);
+      })
+    );
+  }
+
+  /**
+   * Ask the controller for a new detection run, e.g. when an update refers to something unknown.
+   *
+   * @param reason why a resync is needed (for logging)
+   */
+  protected requestResync(reason: string): void {
+    this.bshb.resyncRequests.next(reason);
   }
 
   public handleBshcUpdateError(...params: any[]): Partial<Observer<any>> {
