@@ -433,7 +433,11 @@ export class BshbDeviceHandler extends BshbHandler {
       native: {
         device: root,
       },
-    }).pipe(map(() => undefined));
+    }).pipe(
+      // services of the controller itself (SoftwareUpdate, RemoteAccess, ...) belong to the root device
+      tap(() => run.imported.set(device.rootDeviceId, root)),
+      map(() => undefined)
+    );
   }
 
   /** Add a new device to its room, or move a device the controller moved to another room. */

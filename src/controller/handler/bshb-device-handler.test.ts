@@ -66,6 +66,22 @@ describe('BshbDeviceHandler detection', () => {
     expect(adapter.warnings().join('\n')).to.not.contain('Failure during detection');
   });
 
+  it('imports services of the controller itself (root device, not listed in /devices)', async () => {
+    const adapter = new FakeAdapter();
+    const controllerService = {
+      '@type': 'DeviceServiceData',
+      id: 'SoftwareUpdate',
+      deviceId: plug.rootDeviceId,
+      path: `/devices/${plug.rootDeviceId}/services/SoftwareUpdate`,
+      state: { '@type': 'softwareUpdateState', swUpdateState: 'NO_UPDATE_AVAILABLE' },
+    };
+
+    await detect(adapter, { rooms, devices: [plug], services: [plugService, controllerService] });
+
+    expect(adapter.objects.get(`${plug.rootDeviceId}.SoftwareUpdate.swUpdateState`)).to.not.equal(undefined);
+    expect(adapter.warnings().join('\n')).to.not.contain('Skip device service');
+  });
+
   it('keeps importing other devices when one device service cannot be imported', async () => {
     const adapter = new FakeAdapter();
     // device object of the controller exists, but is unusable and the device is unknown to the controller
