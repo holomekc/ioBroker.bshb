@@ -1,8 +1,21 @@
 {
   "common": {
     "name": "bshb",
-    "version": "0.6.4",
+    "version": "0.7.0",
     "news": {
+      "0.7.0": {
+        "en": "Fixed: thermostats added later could end up without states and stopped the detection of all devices (#1137)\nStarts even if the controller is not reachable, shows the connection in info.connection and syncs everything as soon as the controller is back\nStays up to date: new devices, rooms and renamed rooms are picked up while running, devices deleted in the Bosch app are removed\nFaster start and event handling\nNew state BatteryLevel.lowBattery and value lists for many states\nWriting false no longer triggers automations, climate schedules or muting of the water alarm\nFixed room humidity, open doors/windows, automations, backup and smaller errors",
+        "de": "Behoben: Später hinzugefügte Thermostate konnten ohne Status enden und alle Geräte nicht mehr erkennen (#1137)\nStartet, auch wenn der Controller nicht erreichbar ist, zeigt die Verbindung in info.connection an und synchronisiert alles, sobald er zurück ist\nBleibt aktuell: Neue, umbenannte und in der Bosch-App gelöschte Geräte werden entfernt\nSchneller Start und Eventmanagement\nNeuer BatteryLevel.LowBattery und Wertelisten für viele Staaten\nFalsch zu schreiben löst keine Automatik, Klimapläne oder Stummschaltung mehr aus\nFeste Raumfeuchte, offene Türen/Fenster, Automation, Backup und kleinere Fehler",
+        "ru": "Исправлено: термостаты, добавленные позже, могли перестать работать без состояний и останавливать обнаружение всех устройств (#1137)\nЗапускается, даже если контроллер недоступен, показывает соединение в info.connection и синхронизирует все, как только контроллер вернется\nОстается в курсе событий: новые устройства, комнаты и переименованные комнаты сохраняются во время работы, устройства, удаленные в приложении Bosch, удаляются\nУскоренный запуск и обработка событий\nНовое состояние BatteryLevel.LowBattery и списки значений для многих штатов\nЕсли вы пишете «ложь», автоматизация, климатические графики или отключение сигнала водяной сигнализации больше не включаются\nФиксированная влажность в помещении, открытые двери/окна, автоматизация, резервное копирование и небольшие ошибки",
+        "pt": "Corrigido: termostatos adicionados mais tarde podiam parar de detectar dispositivos (#1137)\nInicia mesmo que o controle não esteja acessível, mostra a conexão em info.connection e sincroniza tudo assim que o controle volta\nMantém-se atualizado: novos dispositivos, salas e salas renomeadas são retirados do app Bosch\nInício rápido e gestão de eventos\nNovo estado BatteryLev.LowBattery e listas de valores de vários estados\nEscrever falso não aciona mais automações, cronogramas climáticos ou mudo do alarme de água\nUmidade fixa, portas abertas, automações, backup e erros menores",
+        "nl": "Opgelost: thermostaten die later worden toegevoegd, kunnen zonder statussen terechtkomen en de detectie van alle apparaten stopzetten (#1137)\nStart zelfs als de controller niet bereikbaar is, toont de verbinding in info.connection en synchroniseert alles zodra de controller terug is\nBlijft up-to-date: nieuwe apparaten, kamers en kamers met een andere naam worden opgehaald tijdens het gebruik, apparaten die in de Bosch-app zijn verwijderd, worden verwijderd\nSnellere start en afhandeling van gebeurtenissen\nNieuwe status BatteryLevel.LowBattery en waardenlijsten voor veel staten\nAls u een fout schrijft, worden er niet langer automatiseringen, klimaatschema's of het uitschakelen van het wateralarm geactiveerd\nVaste luchtvochtigheid in de ruimte, open deuren/ramen, automatiseringen, back-up en kleinere fouten",
+        "fr": "Corrigé : les thermostats ajoutés plus tard pouvaient se retrouver sans état et empêcher tous les appareils (#1137)\nDémarre même si la manette n'est pas joignable, affiche la connexion dans info.connection et synchronise tout dès que la manette est revenue\nRestez à jour : les nouveaux appareils et les pièces renommées sont récupérés en cours d'exécution, les appareils supprimés\nDémarrage et gestion rapides\nNew State BatteryLevel.LowBattery et listes de valeurs pour de nombreux États\nÉcrire faux ne déclenche plus d'automatismes, de programmes climatiques ou de désactivation de l'alarme\nHumidité ambiante fixe, portes/fenêtres ouvertes, automatismes, sauvegarde et petites erreurs",
+        "it": "Risolto: i termostati aggiunti dopo potevano non rilevare tutti i dispositivi (#1137)\nSi avvia anche se il controller non è raggiungibile, mostra la connessione in info.connection e sincronizza tutto non appena torna\nRimane aggiornato: nuovi dispositivi, camere e camere rinominate in esecuzione, rimossi dall'app Bosch\nAvvio e gestione eventi più rapidi\nNuovo BatteryLevel.LowBattery e listini valori per molti stati\nScrivere falso non attiva più automazioni, orari climatici o disattiva l'allarme acqua\nUmidità ambiente fissa, porte/finestre aperte, automazioni, backup e piccoli errori",
+        "es": "Corregido: los termostatos añadidos más tarde podían quedar sin estados y detener la detección de todos los dispositivos (#1137)\nSe inicia aunque no se pueda acceder al mando, muestra la conexión en info.connection y lo sincroniza todo en cuanto el mando vuelve\nManténgase al día: nuevos dispositivos, habitaciones y habitaciones renombradas se recogen mientras funcionan, se eliminan en la aplicación Bosch\nInicio y gestión de eventos más rápidos\nNew State BatteryLevel.LowBattery y listas de valores para muchos estados\nEscribir en falso ya no activa automatizaciones, horarios climáticos o silenciar la alarma de agua\nHumedad fija, puertas y ventanas abiertas, automatizaciones, copias de seguridad y errores menores",
+        "pl": "Naprawiono: termostaty dodane później mogły zakończyć się bez stanów i zatrzymały wykrywanie wszystkich urządzeń (#1137)\nUruchamia się, nawet jeśli kontroler nie jest osiągalny, pokazuje połączenie w info.connection i synchronizuje wszystko, gdy tylko kontroler wróci\nBądź na bieżąco: nowe urządzenia, pokoje i pokoje o zmienionej nazwie są odbierane podczas pracy, urządzenia usunięte w aplikacji Bosch są usuwane\nSzybsze uruchamianie i obsługa zdarzeń\nNowy stan BatteryLevel.lowBattery i listy wartości dla wielu stanów\nPisanie fałszywego nie powoduje już automatyzacji, harmonogramów klimatycznych ani wyciszania alarmu wodnego\nNaprawiono wilgotność pomieszczenia, otwarte drzwi/okna, automatyzacje, tworzenie kopii zapasowych i mniejsze błędy",
+        "uk": "Виправлено: термостати, додані пізніше, можуть опинитися без станів і зупинити виявлення всіх пристроїв (#1137)\nЗапускається, навіть якщо контролер недоступний, показує з'єднання в info.connection і синхронізує все, як тільки контролер повертається\nЗалишається в курсі подій: нові пристрої, кімнати та перейменовані кімнати підбираються під час роботи, пристрої, видалені в додатку Bosch, видаляються\nШвидший запуск і обробка подій\nНовий стан BatteryLevel.LowBattery та списки значень для багатьох штатів\nНаписання false більше не викликає автоматизації, кліматичних графіків або вимкнення водяної сигналізації\nВиправлена вологість приміщення, відкриті двері/вікна, автоматизація, резервне копіювання та менші помилки",
+        "zh-cn": "修复：稍后添加的恒温器可能会无状态并停止对所有设备的检测 (#1137)\n即使无法访问控制器也会启动，在 info.connection 中显示连接，并在控制器恢复后立即同步所有内容\n保持最新状态：运行时会提取新设备、房间和重命名的房间，移除在 Bosch 应用程序中删除的设备\n更快的启动和事件处理\n新的状态电池电量。低电量和许多州的值列表\n写入 false 不会再触发自动化、气候计划或水警报器的静音\n固定房间湿度、打开的门/窗、自动化、备份和较小的错误"
+      },
       "0.6.4": {
         "en": "Update dependencies",
         "de": "Abhängigkeiten updaten",
@@ -80,19 +93,6 @@
         "pl": "Zaktualizowano zależności",
         "uk": "Оновлені залежності",
         "zh-cn": "更新了依赖关系"
-      },
-      "0.5.1": {
-        "en": "Dependencies updated",
-        "de": "Ausgaben aktualisiert",
-        "ru": "Обновленные зависимости",
-        "pt": "Dependências atualizadas",
-        "nl": "Afhankelijkheden bijgewerkt",
-        "fr": "Dépendances actualisées",
-        "it": "Dipendenze aggiornate",
-        "es": "Actualización de las dependencias",
-        "pl": "Aktualizacja zależności",
-        "uk": "Залежність оновлено",
-        "zh-cn": "更新的依赖关系"
       }
     },
     "titleLang": {

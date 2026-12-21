@@ -224,6 +224,14 @@
 
 * (holomekc) certificate generation added
 * (holomekc) first attempts to creat ioBroker objects, states, etc.
+## 0.6.0
+
+* (holomekc) semantic-release
+* (holomekc) release
+* (holomekc) yarn
+* (holomekc) update dependencies and fix missing room bug
+* Dependencies updated
+
 ## 0.5.2
 
 * Dependencies updated

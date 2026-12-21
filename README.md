@@ -35,7 +35,7 @@ If you want to support the work I would appreciate a small donation. This is 100
 use of the adapter. You find a link at the top.
 
 ## Changelog
-### **WORK IN PROGRESS**
+### 0.7.0 (2026-12-21)
 * (holomekc) Fixed: thermostats added later could end up without states and stopped the detection of all devices (#1137)
 * (holomekc) Starts even if the controller is not reachable, shows the connection in info.connection and syncs everything as soon as the controller is back
 * (holomekc) Stays up to date: new devices, rooms and renamed rooms are picked up while running, devices deleted in the Bosch app are removed
@@ -62,14 +62,6 @@ use of the adapter. You find a link at the top.
 ### 0.6.1
 
 * (holomekc) adapter post install step
-* Dependencies updated
-
-### 0.6.0
-
-* (holomekc) semantic-release
-* (holomekc) release
-* (holomekc) yarn
-* (holomekc) update dependencies and fix missing room bug
 * Dependencies updated
 
 [Older changelogs can be found there](CHANGELOG_OLD.md)
