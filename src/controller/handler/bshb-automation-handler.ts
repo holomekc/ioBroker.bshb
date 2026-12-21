@@ -1,5 +1,15 @@
 import { BshbHandler } from './bshb-handler';
-import { catchError, delay, from, last, map, mergeMap, Observable, of, switchMap, tap } from 'rxjs';
+import { catchError, concatMap, defer, delay, forkJoin, from, last, map, Observable, of, switchMap, tap } from 'rxjs';
+
+const AUTOMATION_STATES: { key: string; type: ioBroker.CommonType; role: string }[] = [
+  { key: 'enabled', type: 'boolean', role: 'switch' },
+  { key: 'name', type: 'string', role: 'text' },
+  { key: 'trigger', type: 'boolean', role: 'switch' },
+  { key: 'automationConditions', type: 'array', role: 'list' },
+  { key: 'automationTriggers', type: 'array', role: 'list' },
+  { key: 'automationActions', type: 'array', role: 'list' },
+  { key: 'conditionLogicalOp', type: 'string', role: 'text' },
+];
 
 /**
  * This handler is used to detect automations of bshc
@@ -21,7 +31,9 @@ export class BshbAutomationHandler extends BshbHandler {
 
   public handleBshcUpdate(resultEntry: any): boolean {
     if (resultEntry['@type'] === 'automationRule') {
-      this.detectAutomations().subscribe();
+      // only the changed automation, a full detection per event rewrote all automations
+      const update = resultEntry.deleted ? this.removeAutomation(resultEntry.id) : this.writeAutomation(resultEntry);
+      update.subscribe(this.handleBshcUpdateError(`id=${resultEntry.id}`));
       return true;
     }
     return false;
@@ -39,6 +51,10 @@ export class BshbAutomationHandler extends BshbHandler {
       this.bshb.log.debug(`Found automation with id=${automationId}, key=${key} and value=${state.val}`);
 
       if (key === 'trigger') {
+        if (!state.val) {
+          // resetting the trigger must not run the automation
+          return of(true);
+        }
         result = this.getBshcClient()
           .triggerAutomation(automationId, { timeout: this.long_timeout })
           .pipe(
@@ -96,7 +112,7 @@ export class BshbAutomationHandler extends BshbHandler {
   }
 
   private detectAutomations(): Observable<void> {
-    return this.setObjectNotExistsAsync('automations', {
+    return this.ensureObject('automations', {
       type: 'folder',
       common: {
         name: 'automations',
@@ -111,231 +127,136 @@ export class BshbAutomationHandler extends BshbHandler {
           timeout: this.long_timeout,
         })
       ),
-      switchMap(response =>
-        this.deleteMissingAutomations(response.parsedResponse).pipe(
-          last(undefined, void 0),
-          switchMap(() => from(response.parsedResponse))
-        )
-      ),
-      mergeMap(automation => {
-        this.bshb.log.debug(`Found automation ${automation.id}, ${automation.name || 'Unknown'}`);
-        const id = 'automations.' + automation.id;
-        const automationName = automation.name || automation.id || 'Unknown';
-
-        // we overwrite object here on purpose because we reflect 1-1 the data from controller here.
-        return from(
-          this.bshb.setObject(id, {
-            type: 'folder',
-            common: {
-              name: automationName,
-              type: 'boolean',
-              role: 'switch',
-              write: true,
-              read: false,
-            },
-            native: {
-              id: automation.id,
-              name: automationName,
-            },
-          })
-        ).pipe(
+      switchMap(response => {
+        const automations: any[] = response.parsedResponse ?? [];
+        return this.deleteMissingAutomations(automations).pipe(
           switchMap(() =>
-            from(
-              this.bshb.setObject(`${id}.enabled`, {
-                type: 'state',
-                common: {
-                  name: 'enabled',
-                  type: 'boolean',
-                  role: 'switch',
-                  write: true,
-                  read: true,
-                },
-                native: {
-                  id: `${id}.enabled`,
-                  name: 'enabled',
-                },
-              })
-            )
-          ),
-          tap(() =>
-            this.bshb.setState(`${id}.enabled`, {
-              val: automation.enabled,
-              ack: true,
-            })
-          ),
-          switchMap(() =>
-            from(
-              this.bshb.setObject(`${id}.name`, {
-                type: 'state',
-                common: {
-                  name: 'name',
-                  type: 'string',
-                  role: 'text',
-                  write: true,
-                  read: true,
-                },
-                native: {
-                  id: `${id}.name`,
-                  name: 'name',
-                },
-              })
-            )
-          ),
-          tap(() =>
-            this.bshb.setState(`${id}.name`, {
-              val: automation.name,
-              ack: true,
-            })
-          ),
-          switchMap(() =>
-            from(
-              this.bshb.setObject(`${id}.trigger`, {
-                type: 'state',
-                common: {
-                  name: 'trigger',
-                  type: 'boolean',
-                  role: 'switch',
-                  write: true,
-                  read: false,
-                },
-                native: {
-                  id: `${id}.trigger`,
-                  name: 'trigger',
-                },
-              })
-            )
-          ),
-          tap(() => this.bshb.setState(`${id}.trigger`, { val: false, ack: true })),
-          switchMap(() =>
-            from(
-              this.bshb.setObject(`${id}.automationConditions`, {
-                type: 'state',
-                common: {
-                  name: 'automationConditions',
-                  type: 'array',
-                  role: 'list',
-                  write: true,
-                  read: true,
-                },
-                native: {
-                  id: `${id}.automationConditions`,
-                  name: 'automationConditions',
-                },
-              })
-            )
-          ),
-          tap(() =>
-            this.bshb.setState(`${id}.automationConditions`, {
-              val: this.mapValueToStorage(automation.automationConditions),
-              ack: true,
-            })
-          ),
-          switchMap(() =>
-            from(
-              this.bshb.setObject(`${id}.automationTriggers`, {
-                type: 'state',
-                common: {
-                  name: 'automationTriggers',
-                  type: 'array',
-                  role: 'list',
-                  write: true,
-                  read: true,
-                },
-                native: {
-                  id: `${id}.automationTriggers`,
-                  name: 'automationTriggers',
-                },
-              })
-            )
-          ),
-          tap(() =>
-            this.bshb.setState(`${id}.automationTriggers`, {
-              val: this.mapValueToStorage(automation.automationTriggers),
-              ack: true,
-            })
-          ),
-          switchMap(() =>
-            from(
-              this.bshb.setObject(`${id}.automationActions`, {
-                type: 'state',
-                common: {
-                  name: 'automationActions',
-                  type: 'array',
-                  role: 'list',
-                  write: true,
-                  read: true,
-                },
-                native: {
-                  id: `${id}.automationActions`,
-                  name: 'automationActions',
-                },
-              })
-            )
-          ),
-          tap(() =>
-            this.bshb.setState(`${id}.automationActions`, {
-              val: this.mapValueToStorage(automation.automationActions),
-              ack: true,
-            })
-          ),
-          switchMap(() =>
-            from(
-              this.bshb.setObject(`${id}.conditionLogicalOp`, {
-                type: 'state',
-                common: {
-                  name: 'conditionLogicalOp',
-                  type: 'string',
-                  role: 'text',
-                  write: true,
-                  read: true,
-                },
-                native: {
-                  id: `${id}.conditionLogicalOp`,
-                  name: 'conditionLogicalOp',
-                },
-              })
-            )
-          ),
-          tap(() =>
-            this.bshb.setState(`${id}.conditionLogicalOp`, {
-              val: automation.conditionLogicalOp,
-              ack: true,
-            })
+            automations.length ? forkJoin(automations.map(a => this.writeAutomation(a, true))) : of(undefined)
           )
         );
       }),
-      switchMap(() => of(undefined))
+      map(() => undefined)
+    );
+  }
+
+  /**
+   * Creates missing objects of one automation and writes the values contained in the given data. Existing objects
+   * are not rewritten (only the name follows a rename).
+   *
+   * @param automation automation data from the controller (complete or only the changed keys)
+   * @param resetTrigger set the trigger state back to false even if it already exists (detection)
+   */
+  private writeAutomation(automation: any, resetTrigger = false): Observable<void> {
+    this.bshb.log.debug(`Found automation ${automation.id}, ${automation.name || 'Unknown'}`);
+    const id = `automations.${automation.id}`;
+    const automationName = automation.name || automation.id || 'Unknown';
+
+    return this.writeAutomationFolder(id, automation.id, automationName).pipe(
+      switchMap(() => from(AUTOMATION_STATES)),
+      concatMap(def =>
+        this.ensureObject(`${id}.${def.key}`, {
+          type: 'state',
+          common: {
+            name: def.key,
+            type: def.type,
+            role: def.role,
+            write: true,
+            read: def.key !== 'trigger',
+          },
+          native: {
+            id: `${id}.${def.key}`,
+            name: def.key,
+          },
+        }).pipe(
+          tap(created => {
+            if (def.key === 'trigger') {
+              if (created || resetTrigger) {
+                this.bshb.setState(`${id}.trigger`, { val: false, ack: true });
+              }
+            } else if (def.key in automation) {
+              this.bshb.setState(`${id}.${def.key}`, {
+                val: this.mapValueToStorage(automation[def.key]),
+                ack: true,
+              });
+            }
+          })
+        )
+      ),
+      last(undefined, undefined),
+      map(() => undefined)
+    );
+  }
+
+  private writeAutomationFolder(id: string, automationId: string, name: string): Observable<unknown> {
+    return this.getCachedObject(id).pipe(
+      switchMap(obj => {
+        if (!obj) {
+          const folder: ioBroker.SettableObject = {
+            type: 'folder',
+            common: { name },
+            native: { id: automationId, name },
+          };
+          return from(this.bshb.setObject(id, folder)).pipe(tap(() => this.bshb.objectCache.set(id, folder)));
+        }
+        if (obj.common?.name !== name) {
+          return from(this.bshb.extendObject(id, { common: { name }, native: { name } })).pipe(
+            tap(() =>
+              this.bshb.objectCache.set(id, {
+                ...obj,
+                common: { ...obj.common, name },
+                native: { ...obj.native, name },
+              } as ioBroker.Object)
+            )
+          );
+        }
+        return of(undefined);
+      })
     );
   }
 
   private deleteMissingAutomations(automations: any[]): Observable<void> {
-    return from(this.bshb.getStatesOfAsync('automations', '')).pipe(
-      switchMap(objects => from(objects)),
-      switchMap(object => {
-        let found = false;
-        for (let i = 0; i < automations.length; i++) {
-          if (object.native.id === automations[i].id) {
-            // found automation
-            found = true;
-            break;
-          }
-        }
+    const known = new Set(automations.map(a => a.id));
+    return defer(() => this.loadCacheIfNeeded()).pipe(
+      map(() => [...new Set(this.bshb.objectCache.idsBelow('automations').map(objectId => objectId.split('.')[1]))]),
+      map(ids => ids.filter(automationId => !known.has(automationId))),
+      switchMap(ids => (ids.length ? forkJoin(ids.map(automationId => this.removeAutomation(automationId))) : of([]))),
+      map(() => undefined)
+    );
+  }
 
-        if (!found) {
-          return from(this.bshb.delObjectAsync(`automations.${object.native.id}`)).pipe(
-            tap(() =>
-              this.bshb.log.info(`automation with id=${object.native.id} removed because it does not exist anymore.`)
-            ),
-            catchError(err => {
-              this.bshb.log.error(`Could not delete automation with id=${object.native.id} because: ` + err);
-              return of(undefined);
-            })
-          );
-        } else {
-          return of(undefined);
-        }
+  private removeAutomation(automationId: string): Observable<void> {
+    const id = `automations.${automationId}`;
+    return from(this.bshb.delObjectAsync(id, { recursive: true })).pipe(
+      tap(() => {
+        [id, ...this.bshb.objectCache.idsBelow(id)].forEach(objectId => this.bshb.objectCache.delete(objectId));
+        this.bshb.log.info(`automation with id=${automationId} removed because it does not exist anymore.`);
+      }),
+      catchError(err => {
+        this.logWarn(`Could not delete automation with id=${automationId}`, err);
+        return of(undefined);
       })
     );
+  }
+
+  /** Creates the object if it does not exist yet. Emits true if it was created. */
+  private ensureObject(id: string, obj: ioBroker.SettableObject): Observable<boolean> {
+    if (this.bshb.objectCache.loaded && this.bshb.objectCache.has(id)) {
+      return of(false);
+    }
+    return this.setObjectNotExistsAsync(id, obj).pipe(
+      tap(() => this.bshb.objectCache.set(id, obj)),
+      map(result => !!result?._bshbCreated)
+    );
+  }
+
+  private getCachedObject(id: string): Observable<ioBroker.Object | null | undefined> {
+    return this.bshb.objectCache.loaded ? of(this.bshb.objectCache.get(id)) : from(this.bshb.getObjectAsync(id));
+  }
+
+  private async loadCacheIfNeeded(): Promise<void> {
+    if (!this.bshb.objectCache.loaded) {
+      await this.bshb.objectCache.load(this.bshb);
+    }
   }
 
   name(): string {
