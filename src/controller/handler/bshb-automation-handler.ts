@@ -1,4 +1,5 @@
 import { BshbHandler } from './bshb-handler';
+import { ensureObject } from './ensure-object';
 import { catchError, concatMap, defer, delay, forkJoin, from, last, map, Observable, of, switchMap, tap } from 'rxjs';
 
 const AUTOMATION_STATES: { key: string; type: ioBroker.CommonType; role: string }[] = [
@@ -238,15 +239,8 @@ export class BshbAutomationHandler extends BshbHandler {
     );
   }
 
-  /** Creates the object if it does not exist yet. Emits true if it was created. */
   private ensureObject(id: string, obj: ioBroker.SettableObject): Observable<boolean> {
-    if (this.bshb.objectCache.loaded && this.bshb.objectCache.has(id)) {
-      return of(false);
-    }
-    return this.setObjectNotExistsAsync(id, obj).pipe(
-      tap(() => this.bshb.objectCache.set(id, obj)),
-      map(result => !!result?._bshbCreated)
-    );
+    return ensureObject(this, this.bshb.objectCache, id, obj);
   }
 
   private getCachedObject(id: string): Observable<ioBroker.Object | null | undefined> {
