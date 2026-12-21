@@ -238,6 +238,23 @@ describe('BshbController detection scheduling', () => {
     controller.close();
   });
 
+  it('does not hold back events during later detections (only until the first one finished)', async () => {
+    const slow = new FakeHandler('Slow');
+    const { adapter, client, controller } = createController([slow]);
+    controller.startPolling(() => {});
+    client.answerSubscription(0, 'sub-1');
+    await detectionsFinished(adapter, 1);
+
+    const running = new Subject<void>();
+    slow.detection = () => running;
+    controller.requestDetection('test');
+    controller.setStateAck({ id: 'live' });
+
+    expect(slow.updates).to.deep.equal([{ id: 'live' }]);
+    running.complete();
+    controller.close();
+  });
+
   it('never runs two detections at once and queues one follow-up run', async () => {
     const handler = new FakeHandler('Devices');
     const detections: Subject<void>[] = [];

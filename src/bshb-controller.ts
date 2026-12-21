@@ -354,7 +354,7 @@ export class BshbController {
 
   /**
    * Run a detection. Never two at once: requests during a run are merged into one follow-up run.
-   * Events from the controller are buffered while a detection runs and replayed afterwards.
+   * Events from the controller are buffered until the first detection finished and replayed afterwards.
    *
    * @param reason
    *        why the detection is needed (log only)
@@ -562,14 +562,15 @@ export class BshbController {
   }
 
   /**
-   * Changes from bshc controller which results in updates on ioBroker state. Buffered while a detection runs (and
-   * before the first one), so that no event gets lost or hits objects which do not exist yet.
+   * Changes from bshc controller which results in updates on ioBroker state. Buffered until the first detection
+   * finished, so that no event hits objects which do not exist yet. Later detections (resync, reconnect) do not hold
+   * events back: objects exist then, and handlers create missing ones or request another resync.
    *
    * @param resultEntry
    *        entry of changes which will be mapped to a state
    */
   public setStateAck(resultEntry: any) {
-    if (this.detectionRunning || !this.detectedOnce) {
+    if (!this.detectedOnce) {
       if (this.bufferedEvents.length >= this.timings.maxBufferedEvents) {
         this.bufferedEvents.shift();
         this.bshb.log.debug('Too many events during detection. Dropping the oldest one.');
