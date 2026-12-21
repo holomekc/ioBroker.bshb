@@ -53,15 +53,15 @@ export class BshbRoomHandler extends BshbHandler {
     const updates = [
       ...Object.keys(room)
         .filter(key => key !== '@type' && key !== 'id' && key !== 'extProperties')
-        .map(key => this.updateState(`rooms.${room.id}.${key}`, room[key], () => this.importState(key, room))),
+        .map(key => this.updateOrCreateState(`rooms.${room.id}.${key}`, room[key], () => this.importState(key, room))),
       ...Object.keys(ext).map(key =>
-        this.updateState(`rooms.${room.id}.${key}`, ext[key], () => this.addExtProperties(key, room))
+        this.updateOrCreateState(`rooms.${room.id}.${key}`, ext[key], () => this.addExtProperties(key, room))
       ),
     ];
     return updates.length ? forkJoin(updates) : of(undefined);
   }
 
-  private updateState(id: string, value: any, create: () => Observable<any>): Observable<any> {
+  private updateOrCreateState(id: string, value: any, create: () => Observable<any>): Observable<any> {
     return from(this.bshb.getObjectAsync(id)).pipe(
       switchMap(obj => {
         if (obj) {
