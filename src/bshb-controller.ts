@@ -437,7 +437,17 @@ export class BshbController {
       .pipe(takeUntil(this.stop$))
       .subscribe({
         next: response => {
-          this.subscriptionId = response.parsedResponse.result;
+          const parsed: any = response.parsedResponse;
+          const id = Array.isArray(parsed) ? parsed[0]?.result : parsed?.result;
+          if (!id) {
+            this.connectionLost();
+            this.bshb.log.warn(
+              `BSHC answered the subscription without id: ${JSON.stringify(parsed)}. Try again in ${this.timings.resubscribeDelay / 1000}s`
+            );
+            this.schedule(this.timings.resubscribeDelay, () => this.subscribeToBshc());
+            return;
+          }
+          this.subscriptionId = id;
           this.onBshcReachable();
           this.poll();
         },

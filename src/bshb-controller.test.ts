@@ -322,6 +322,30 @@ describe('BshbController long polling', () => {
     controller.close();
   });
 
+  it('accepts a subscription answer wrapped in an array', async () => {
+    const { client, controller } = createController([new FakeHandler('Devices')]);
+    controller.startPolling(() => {});
+
+    client.subscriptions[0].next({ parsedResponse: [{ result: 'sub-1', jsonrpc: '2.0' }] });
+    client.subscriptions[0].complete();
+
+    expect(client.lastPoll()?.id).to.equal('sub-1');
+    controller.close();
+  });
+
+  it('resubscribes with a warning when the answer has no subscription id', async () => {
+    const { adapter, client, controller } = createController([new FakeHandler('Devices')]);
+    controller.startPolling(() => {});
+
+    client.subscriptions[0].next({ parsedResponse: { error: 'nope' } });
+    client.subscriptions[0].complete();
+    await waitFor(() => client.subscriptions.length === 2);
+
+    expect(client.polls.length).to.equal(0);
+    expect(adapter.warnings().length).to.be.greaterThan(0);
+    controller.close();
+  });
+
   it('retries the subscription when the controller is not reachable at start', async () => {
     const connection: boolean[] = [];
     const { adapter, client, controller } = createController([new FakeHandler('Devices')]);
