@@ -305,15 +305,9 @@ export class BshbDeviceHandler extends BshbHandler {
 
           const deviceStatusId = `${device.id}.status`;
 
-          return this.setObjectNotExistsAsync(device.id, {
-            type: 'device',
-            common: {
-              name: name,
-            },
-            native: { device: device },
-          }).pipe(
-            tap(obj => {
-              if (obj && obj._bshbCreated) {
+          return this.setDeviceObject(device, name).pipe(
+            tap(created => {
+              if (created) {
                 this.addRoom(device.id, '', undefined, device.roomId);
               }
             }),
@@ -366,6 +360,10 @@ export class BshbDeviceHandler extends BshbHandler {
                   id: device.rootDeviceId,
                 },
               });
+            }),
+            catchError(err => {
+              this.bshb.log.warn(Utils.handleError(`Could not import device ${device.id}. Skip it`, err));
+              return of(undefined);
             })
           );
         }),
@@ -394,19 +392,62 @@ export class BshbDeviceHandler extends BshbHandler {
 
           return from(this.bshb.getObjectAsync(deviceService.deviceId)).pipe(
             switchMap(ioBrokerDevice => {
-              if (!ioBrokerDevice) {
-                this.bshb.log.error(
-                  'Found device but value is undefined. This should not happen: deviceId=' + deviceService.deviceId
+              const device = ioBrokerDevice?.native?.device;
+              if (!device) {
+                this.bshb.log.warn(
+                  `Skip device service ${deviceService.id}: device ${deviceService.deviceId} is unknown to the controller or was not imported`
                 );
                 return of(undefined);
-              } else {
-                return this.importChannels(ioBrokerDevice.native.device, deviceService);
               }
+              return this.importChannels(device, deviceService);
+            }),
+            catchError(err => {
+              this.bshb.log.warn(
+                Utils.handleError(
+                  `Could not import device service ${deviceService.id} of device ${deviceService.deviceId}. Skip it`,
+                  err
+                )
+              );
+              return of(undefined);
             })
           );
         }),
         switchMap(() => of(undefined))
       );
+  }
+
+  /**
+   * Create the device object, or refresh the controller data of an existing one (native.device). Also repairs device
+   * objects created without controller data, e.g. by another handler before the device was detected (#1137). Renames in
+   * the Bosch app are followed, a name the user changed in ioBroker is kept.
+   *
+   * @returns true if the object was created
+   */
+  private setDeviceObject(device: any, name: string): Observable<boolean> {
+    return from(this.bshb.getObjectAsync(device.id)).pipe(
+      switchMap(obj => {
+        if (!obj) {
+          return from(
+            this.bshb.setObject(device.id, { type: 'device', common: { name: name }, native: { device: device } })
+          ).pipe(map(() => true));
+        }
+        if (!obj.native?.device) {
+          this.bshb.log.info(`Repair device object ${device.id}: controller data was missing`);
+          return from(this.bshb.extendObject(device.id, { common: { name: name }, native: { device: device } })).pipe(
+            map(() => false)
+          );
+        }
+        if (JSON.stringify(obj.native.device) !== JSON.stringify(device)) {
+          // follow renames in the Bosch app unless the user gave the object an own name
+          const generatedName = obj.common?.name === this.getDeviceName(obj.native.device);
+          const update = generatedName
+            ? { common: { name: name }, native: { device: device } }
+            : { native: { device: device } };
+          return from(this.bshb.extendObject(device.id, update)).pipe(map(() => false));
+        }
+        return of(false);
+      })
+    );
   }
 
   private importChannels(device: any, deviceService: any): Observable<void> {

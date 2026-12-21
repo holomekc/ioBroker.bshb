@@ -58,19 +58,15 @@ class BshbClimateHandler extends bshb_handler_1.BshbHandler {
             .pipe((0, rxjs_1.map)(d => d.parsedResponse), (0, rxjs_1.switchMap)(schedule => this.processDeviceSchedule(deviceId, schedule)));
     }
     processDeviceSchedule(deviceId, schedule) {
-        return this.setObjectNotExistsAsync(deviceId, {
-            type: 'device',
-            common: {
-                name: schedule.name || schedule.id,
-            },
-            native: {},
-        }).pipe((0, rxjs_1.switchMap)(() => this.setObjectNotExistsAsync(`${deviceId}.ClimateSchedule`, {
+        // The device object itself belongs to device detection. Creating it here without controller data left it
+        // incomplete forever (#1137).
+        return this.setObjectNotExistsAsync(`${deviceId}.ClimateSchedule`, {
             type: 'channel',
             common: {
                 name: 'ClimateSchedule',
             },
             native: {},
-        })), (0, rxjs_1.switchMap)(() => {
+        }).pipe((0, rxjs_1.switchMap)(() => {
             const id = `${deviceId}.ClimateSchedule.activeScheduleId`;
             return this.setObjectNotExistsAsync(id, {
                 type: 'state',
