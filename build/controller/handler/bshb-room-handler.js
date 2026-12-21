@@ -15,37 +15,75 @@ class BshbRoomHandler extends bshb_handler_1.BshbHandler {
     handleBshcUpdate(resultEntry) {
         // {"iconId":"icon_room_living_room","extProperties":{"humidity":"81.5"},"@type":"room","name":"Wohnzimmer","id":"hz_2"}
         if (resultEntry['@type'] === 'room') {
-            const idPrefix = `rooms.${resultEntry.id}`;
-            Object.keys(resultEntry).forEach(key => {
-                const id = `${idPrefix}.${key}`;
-                if (key === 'extProperties') {
-                    this.handleExtPropertiesUpdate(idPrefix, resultEntry[key]);
-                }
-                else {
-                    this.handleDefaultUpdate(idPrefix, id, resultEntry, key);
-                }
-            });
+            this.updateRoom(resultEntry).subscribe(this.handleBshcUpdateError(`id=rooms.${resultEntry.id}`));
+            return true;
         }
         return false;
     }
-    handleDefaultUpdate(roomId, id, resultEntry, key) {
-        (0, rxjs_1.from)(this.bshb.getObjectAsync(id))
-            .pipe((0, rxjs_1.switchMap)(obj => {
-            if (obj) {
-                this.bshb.setState(id, {
-                    val: this.mapValueToStorage(resultEntry[key]),
-                    ack: true,
-                });
-                return (0, rxjs_1.of)(undefined);
+    updateRoom(room) {
+        const roomId = `rooms.${room.id}`;
+        return (0, rxjs_1.from)(this.bshb.getObjectAsync(roomId)).pipe((0, rxjs_1.switchMap)(obj => {
+            if (!obj) {
+                // new room: names and enums of devices in this room have to follow
+                return this.addRoom(room).pipe((0, rxjs_1.last)(undefined, undefined), (0, rxjs_1.tap)(() => this.bshb.resyncRequests.next(`new room ${room.id}`)));
             }
-            else {
-                return this.addRoom(resultEntry);
-            }
-        }))
-            .subscribe(this.handleBshcUpdateError(`id=${roomId}, key=${key}`));
+            return this.renameIfNeeded(room, obj).pipe((0, rxjs_1.switchMap)(() => this.updateRoomStates(room)));
+        }));
     }
-    handleExtPropertiesUpdate(roomId, extProperties) {
-        (0, rxjs_1.from)(Object.keys(extProperties)).pipe((0, rxjs_1.tap)(key => this.handleDefaultUpdate(roomId, `${roomId}.${key}`, extProperties, key)));
+    /**
+     * Room renamed in the Bosch app: rename the folder and move the members of this adapter from the room enum with
+     * the old name to the one with the new name (room enums are keyed by name). Members of other adapters stay.
+     */
+    renameIfNeeded(room, obj) {
+        const oldName = typeof obj.common?.name === 'string' ? obj.common.name.trim() : '';
+        const newName = typeof room.name === 'string' ? room.name.trim() : '';
+        if (!newName || obj.common?.name === room.name) {
+            return (0, rxjs_1.of)(undefined);
+        }
+        this.bshb.log.info(`Room ${room.id} renamed from "${oldName}" to "${newName}"`);
+        return (0, rxjs_1.from)(this.bshb.extendObject(`rooms.${room.id}`, { common: { name: room.name } })).pipe((0, rxjs_1.switchMap)(() => (oldName && oldName !== newName ? this.moveRoomEnumMembers(oldName, newName) : (0, rxjs_1.of)(undefined))), (0, rxjs_1.tap)(() => this.requestResync(`room ${room.id} renamed`)));
+    }
+    moveRoomEnumMembers(oldName, newName) {
+        const prefix = `${this.bshb.namespace}.`;
+        return (0, rxjs_1.defer)(async () => {
+            const oldEnum = await this.bshb.getForeignObjectAsync(`enum.rooms.${oldName}`);
+            const members = oldEnum?.common?.members ?? [];
+            const own = members.filter(member => member.startsWith(prefix));
+            if (!oldEnum || own.length === 0) {
+                return;
+            }
+            const newId = `enum.rooms.${newName}`;
+            const newEnum = await this.bshb.getForeignObjectAsync(newId);
+            const newMembers = newEnum?.common?.members ?? [];
+            await this.bshb.setForeignObjectAsync(newId, newEnum
+                ? { ...newEnum, common: { ...newEnum.common, members: [...new Set([...newMembers, ...own])] } }
+                : { type: 'enum', common: { name: newName, members: own }, native: {} });
+            await this.bshb.setForeignObjectAsync(`enum.rooms.${oldName}`, {
+                ...oldEnum,
+                common: { ...oldEnum.common, members: members.filter(member => !member.startsWith(prefix)) },
+            });
+        }).pipe((0, rxjs_1.catchError)(err => {
+            this.logWarn(`Could not move room enum members from "${oldName}" to "${newName}"`, err);
+            return (0, rxjs_1.of)(undefined);
+        }));
+    }
+    updateRoomStates(room) {
+        const ext = room.extProperties ?? {};
+        const updates = [
+            ...Object.keys(room)
+                .filter(key => key !== '@type' && key !== 'id' && key !== 'extProperties')
+                .map(key => this.updateOrCreateState(`rooms.${room.id}.${key}`, room[key], () => this.importState(key, room))),
+            ...Object.keys(ext).map(key => this.updateOrCreateState(`rooms.${room.id}.${key}`, ext[key], () => this.addExtProperties(key, room))),
+        ];
+        return updates.length ? (0, rxjs_1.forkJoin)(updates) : (0, rxjs_1.of)(undefined);
+    }
+    updateOrCreateState(id, value, create) {
+        return (0, rxjs_1.from)(this.bshb.getObjectAsync(id)).pipe((0, rxjs_1.switchMap)(obj => {
+            if (obj) {
+                return (0, rxjs_1.from)(this.bshb.setStateChangedAsync(id, { val: this.mapValueToStorage(value), ack: true }));
+            }
+            return create().pipe((0, rxjs_1.last)(undefined, undefined));
+        }));
     }
     sendUpdateToBshc(_id, _state) {
         return (0, rxjs_1.of)(false);
@@ -70,7 +108,9 @@ class BshbRoomHandler extends bshb_handler_1.BshbHandler {
                 read: true,
             },
             native: {},
-        }).pipe((0, rxjs_1.tap)(() => this.addRoomEnum(room.name, 'rooms', room.id)), (0, rxjs_1.mergeMap)(() => (0, rxjs_1.from)(Object.keys(room))), (0, rxjs_1.mergeMap)(key => this.importState(key, room)));
+        }).pipe(
+        // renamed while the adapter was not running
+        (0, rxjs_1.switchMap)(result => (result._bshbCreated ? (0, rxjs_1.of)(undefined) : this.renameIfNeeded(room, result))), (0, rxjs_1.tap)(() => this.addRoomEnum(room.name, 'rooms', room.id)), (0, rxjs_1.mergeMap)(() => (0, rxjs_1.from)(Object.keys(room))), (0, rxjs_1.mergeMap)(key => this.importState(key, room)));
     }
     importState(key, room) {
         if (key === '@type' || key === 'id') {

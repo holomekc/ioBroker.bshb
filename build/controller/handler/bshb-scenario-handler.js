@@ -85,7 +85,7 @@ class BshbScenarioHandler extends bshb_handler_1.BshbHandler {
         }), (0, rxjs_1.switchMap)(() => (0, rxjs_1.of)(undefined)));
     }
     deleteMissingScenarios(scenarios) {
-        return (0, rxjs_1.from)(this.bshb.getStatesOfAsync('scenarios', '')).pipe((0, rxjs_1.switchMap)(objects => (0, rxjs_1.from)(objects)), (0, rxjs_1.switchMap)(object => {
+        return (0, rxjs_1.from)(this.bshb.getStatesOfAsync('scenarios', '')).pipe((0, rxjs_1.switchMap)(objects => (0, rxjs_1.from)(objects)), (0, rxjs_1.mergeMap)(object => {
             let found = false;
             for (let i = 0; i < scenarios.length; i++) {
                 if (object.native.id === scenarios[i].id) {

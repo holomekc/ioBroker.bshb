@@ -40,8 +40,9 @@ const rxjs_1 = require("rxjs");
 const migration_1 = require("./migration");
 const utils_1 = require("./utils");
 const client_cert_1 = require("./client-cert");
+const object_cache_1 = require("./object-cache");
 const bosch_smart_home_bridge_1 = require("bosch-smart-home-bridge");
-const log_level_1 = require("./log-level");
+const rate_limiter_1 = require("./rate-limiter");
 const fs = __importStar(require("node:fs"));
 /**
  * @author Christopher Holomek
@@ -49,10 +50,12 @@ const fs = __importStar(require("node:fs"));
  */
 class Bshb extends utils.Adapter {
     bshbController;
-    pollingTrigger = new rxjs_1.BehaviorSubject(true);
-    pollTimeout = null;
-    startPollingTimeout = null;
+    bshcConnected = false;
     alive = new rxjs_1.Subject();
+    /** All adapter objects, loaded by the controller before detection (see ObjectCache). */
+    objectCache = new object_cache_1.ObjectCache();
+    /** Handlers request a new detection run here (reason as text), e.g. when an unknown device shows up. */
+    resyncRequests = new rxjs_1.Subject();
     constructor(options = {}) {
         super({
             ...options,
@@ -71,9 +74,7 @@ class Bshb extends utils.Adapter {
         this.log.silly('onReady called. Load configuration');
         if (!this.config.identifier) {
             this.config.identifier = bosch_smart_home_bridge_1.BshbUtils.generateIdentifier();
-            this.updateConfig({
-                identifier: this.config.identifier,
-            }).then();
+            this.saveConfig({ identifier: this.config.identifier });
         }
         this.config.host = this.config.host ? this.config.host.trim() : '';
         const notPrefixedIdentifier = this.config.identifier ? this.config.identifier.trim() : '';
@@ -92,35 +93,24 @@ class Bshb extends utils.Adapter {
         this.log.debug('config identifier: ' + this.config.identifier);
         this.log.debug('config systemPassword: ' + (this.config.systemPassword != undefined));
         this.log.debug('config pairingDelay: ' + this.config.pairingDelay);
-        if (this.config.rateLimit) {
-            // When I started testing the rateLimit was a string. So we add the ability to parse it
-            if (typeof this.config.rateLimit === 'string') {
-                try {
-                    this.config.rateLimit = parseInt(this.config.rateLimit);
-                }
-                catch (e) {
-                    this.config.rateLimit = 1000;
-                }
-                this.updateConfig({
-                    rateLimit: this.config.rateLimit,
-                }).then();
-            }
-            this.log.debug('config rateLimit: ' + this.config.rateLimit);
+        // Old configurations have a string or nothing here. Store a valid number once.
+        const rateLimit = (0, rate_limiter_1.normalizeRateLimit)(this.config.rateLimit);
+        if (rateLimit !== this.config.rateLimit) {
+            this.log.info(`rateLimit "${this.config.rateLimit}" is not valid. Using ${rateLimit}`);
+            this.config.rateLimit = rateLimit;
+            this.saveConfig({ rateLimit });
         }
-        else {
-            this.log.info('rateLimit is NOT set');
-            this.config.rateLimit = 1000;
-            this.log.debug('config rateLimit not set using default: 1000');
-            this.updateConfig({
-                rateLimit: this.config.rateLimit,
-            }).then();
-        }
+        this.log.debug('config rateLimit: ' + this.config.rateLimit);
         if (!notPrefixedIdentifier) {
             throw utils_1.Utils.createError(this.log, 'Identifier not defined but it is a mandatory parameter.');
         }
+        // Objects and states exist already from the last run. Be usable right away, even if the controller is not
+        // reachable: listen to state changes and report disconnected until long polling works.
+        await this.handleAdapterInformation();
+        this.log.info('Subscribe to ioBroker states');
+        this.subscribeStates('*');
         this.loadCertificates(notPrefixedIdentifier).subscribe({
             next: clientCert => {
-                this.handleAdapterInformation();
                 // Create controller for bosch-smart-home-bridge
                 this.bshbController = new bshb_controller_1.BshbController(this, clientCert.certificate, clientCert.privateKey);
                 this.init(this.bshbController);
@@ -257,6 +247,9 @@ class Bshb extends utils.Adapter {
         const certificateDefinition = await bosch_smart_home_bridge_1.BshbUtils.generateClientCertificate();
         return new client_cert_1.ClientCert(certificateDefinition.cert, certificateDefinition.private);
     }
+    saveConfig(config) {
+        this.updateConfig(config).catch(err => this.log.warn(utils_1.Utils.handleError('Could not update configuration', err)));
+    }
     init(bshbController) {
         // start pairing if needed
         bshbController
@@ -264,155 +257,47 @@ class Bshb extends utils.Adapter {
             .pipe((0, rxjs_1.catchError)((err) => {
             this.log.error(utils_1.Utils.handleError('Something went wrong during initialization', err));
             return rxjs_1.EMPTY;
-        }), 
-        // Everything is ok. We check for devices first
-        (0, rxjs_1.switchMap)(() => bshbController.startDetection().pipe((0, rxjs_1.catchError)((err) => {
-            this.log.error(utils_1.Utils.handleError('Something went wrong during detection', err));
-            return rxjs_1.EMPTY;
-        }))), (0, rxjs_1.takeUntil)(this.alive))
+        }), (0, rxjs_1.takeUntil)(this.alive))
             .subscribe({
             next: () => {
-                this.log.info('Subscribe to ioBroker states');
-                // register for changes
-                this.subscribeStates('*');
-                // now we want to subscribe to BSHC for changes
-                this.startPolling(bshbController);
+                // Subscribe to BSHC changes first. Detection runs once subscribed; events in between are buffered.
+                bshbController.startPolling(connected => this.updateInfoConnectionState(connected));
             },
+            error: err => this.log.error(utils_1.Utils.handleError('Something went wrong during initialization', err)),
         });
     }
-    poll = (delay) => {
-        delay = delay ? delay : 0;
-        this.pollTimeout = setTimeout(() => {
-            this.pollTimeout = null;
-            this.pollingTrigger.next(true);
-        }, delay);
-    };
-    startPolling = (bshbController, delay) => {
-        this.log.info('Listen to changes');
-        delay = delay ? delay : 0;
-        this.startPollingTimeout = setTimeout(() => {
-            this.startPollingTimeout = null;
-            this.subscribeAndPoll(bshbController);
-        }, delay);
-    };
-    handleAdapterInformation() {
-        this.setObjectNotExists('info', {
-            type: 'channel',
-            common: {
-                name: 'Information',
-            },
-            native: {},
-        }, (_err, obj) => {
-            if (obj) {
-                // channel created we create all other stuff now.
-                this.setObjectNotExists('info.connection', {
-                    type: 'state',
-                    common: {
-                        name: 'If connected to BSHC',
-                        type: 'boolean',
-                        role: 'indicator.connected',
-                        read: true,
-                        write: false,
-                        def: false,
-                    },
-                    native: {},
-                }, (_err, obj) => {
-                    if (obj) {
-                        // we start with disconnected
-                        this.setState('info.connection', { val: false, ack: true });
-                    }
-                });
-            }
-        });
+    async handleAdapterInformation() {
+        try {
+            await this.setObjectNotExistsAsync('info', {
+                type: 'channel',
+                common: {
+                    name: 'Information',
+                },
+                native: {},
+            });
+            await this.setObjectNotExistsAsync('info.connection', {
+                type: 'state',
+                common: {
+                    name: 'If connected to BSHC',
+                    type: 'boolean',
+                    role: 'indicator.connected',
+                    read: true,
+                    write: false,
+                    def: false,
+                },
+                native: {},
+            });
+            // we start with disconnected
+            await this.setStateAsync('info.connection', { val: false, ack: true });
+        }
+        catch (err) {
+            this.log.warn(utils_1.Utils.handleError('Could not create info.connection', err));
+        }
     }
     updateInfoConnectionState(connected) {
-        this.getState('info.connection', (_err, state) => {
-            if (state) {
-                if (state.val === connected) {
-                    return;
-                }
-            }
-            this.setState('info.connection', { val: connected, ack: true });
-        });
+        this.bshcConnected = connected;
+        this.setState('info.connection', { val: connected, ack: true });
     }
-    subscribeAndPoll = (bshbController) => {
-        this.pollingTrigger.next(false);
-        this.pollingTrigger.complete();
-        this.pollingTrigger = new rxjs_1.BehaviorSubject(true);
-        bshbController
-            .getBshcClient()
-            .subscribe()
-            .subscribe(response => {
-            this.pollingTrigger.subscribe(keepPolling => {
-                if (keepPolling) {
-                    bshbController
-                        .getBshcClient()
-                        .longPolling(response.parsedResponse.result, 30000, 2000)
-                        .subscribe({
-                        next: infoResponse => {
-                            if (infoResponse.incomingMessage.statusCode !== 200) {
-                                this.updateInfoConnectionState(false);
-                                if (infoResponse.incomingMessage.statusCode === 503) {
-                                    this.log.warn(`BSHC is starting. Try to reconnect asap. HTTP=${infoResponse.incomingMessage.statusCode}, data=${infoResponse.parsedResponse}`);
-                                }
-                                else {
-                                    this.log.warn(`Something went wrong during long polling. HTTP=${infoResponse.incomingMessage.statusCode}, data=${infoResponse.parsedResponse}`);
-                                }
-                                // something went wrong we delay polling
-                                this.poll(10000);
-                            }
-                            else {
-                                this.updateInfoConnectionState(true);
-                                const information = infoResponse.parsedResponse;
-                                // handle updates
-                                information.result.forEach(resultEntry => {
-                                    if (utils_1.Utils.isLevelActive(this.log.level, log_level_1.LogLevel.debug)) {
-                                        this.log.debug(JSON.stringify(resultEntry));
-                                    }
-                                    bshbController.setStateAck(resultEntry);
-                                });
-                                // poll further data.
-                                this.poll();
-                            }
-                        },
-                        error: error => {
-                            this.updateInfoConnectionState(false);
-                            if (error.errorType === bosch_smart_home_bridge_1.BshbErrorType.POLLING) {
-                                const bshbError = error;
-                                if (bshbError.cause && bshbError.cause instanceof bosch_smart_home_bridge_1.BshbError) {
-                                    if (bshbError.errorType === bosch_smart_home_bridge_1.BshbErrorType.TIMEOUT) {
-                                        this.log.info('LongPolling connection timed-out before BSHC closed connection.  Try to reconnect.');
-                                    }
-                                    else if (bshbError.errorType === bosch_smart_home_bridge_1.BshbErrorType.ABORT) {
-                                        this.log.warn('Connection to BSHC closed by adapter. Try to reconnect.');
-                                    }
-                                    else {
-                                        this.log.warn('Something went wrong during long polling. Try to reconnect.');
-                                    }
-                                }
-                                else {
-                                    this.log.warn('Something went wrong during long polling. Try to reconnect.');
-                                }
-                                this.startPolling(bshbController, 5000);
-                            }
-                            else {
-                                this.log.warn('Something went wrong during long polling. Try again later.');
-                                this.poll(10000);
-                            }
-                        },
-                    });
-                }
-                else {
-                    bshbController
-                        .getBshcClient()
-                        .unsubscribe(response.parsedResponse.result)
-                        .subscribe(() => {
-                        this.updateInfoConnectionState(false);
-                    });
-                }
-            });
-        });
-    };
     /**
      * Is called when adapter shuts down - callback has to be called under any circumstances!
      */
@@ -421,19 +306,9 @@ class Bshb extends utils.Adapter {
             this.log.info('unloading...');
             this.alive.next(false);
             this.alive.complete();
-            // we want to stop polling. So false
-            this.pollingTrigger.next(false);
-            this.pollingTrigger.complete();
-            // and we clear timeouts as well
-            if (this.pollTimeout) {
-                clearTimeout(this.pollTimeout);
-                this.pollTimeout = null;
-            }
-            if (this.startPollingTimeout) {
-                clearTimeout(this.startPollingTimeout);
-                this.startPollingTimeout = null;
-            }
+            // stops polling, detection and timers
             this.bshbController?.close();
+            this.updateInfoConnectionState(false);
             this.log.info('unload complete');
             callback();
         }
@@ -453,6 +328,9 @@ class Bshb extends utils.Adapter {
             if (!state.ack) {
                 // The state was changed
                 this.log.debug(`state ${id} changed: ${state.val} (ack = ${state.ack})`);
+                if (!this.bshcConnected) {
+                    this.log.warn(`Not connected to BSHC. Change of ${id} may not reach the controller.`);
+                }
                 this.bshbController.setState(id, state);
             }
         }

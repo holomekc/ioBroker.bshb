@@ -73,7 +73,7 @@ class BshbUserDefinedStatesHandler extends bshb_handler_1.BshbHandler {
         }), (0, rxjs_1.switchMap)(() => (0, rxjs_1.of)(undefined)));
     }
     deleteMissingUserDefinedStates(userDefinedStates) {
-        return (0, rxjs_1.from)(this.bshb.getStatesOfAsync('userDefinedStates', '')).pipe((0, rxjs_1.switchMap)(objects => (0, rxjs_1.from)(objects)), (0, rxjs_1.switchMap)(object => {
+        return (0, rxjs_1.from)(this.bshb.getStatesOfAsync('userDefinedStates', '')).pipe((0, rxjs_1.switchMap)(objects => (0, rxjs_1.from)(objects)), (0, rxjs_1.mergeMap)(object => {
             let found = false;
             for (let i = 0; i < userDefinedStates.length; i++) {
                 if (object.native.id === userDefinedStates[i].id) {
