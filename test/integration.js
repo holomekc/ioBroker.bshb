@@ -1,3 +1,5 @@
+const assert = require('node:assert');
+const crypto = require('node:crypto');
 const path = require('path');
 const {tests} = require('@iobroker/testing');
 const express = require('express');
@@ -658,6 +660,46 @@ tests.integration(path.join(__dirname, '..'), {
                     }
                 });
             })).timeout(10000);
-        })
+        });
+
+        suite('System password of an older version', getHarness => {
+            it('is encrypted on the first start', async () => {
+                const harness = getHarness();
+                const instanceId = 'system.adapter.bshb.0';
+                const password = 'MySecret1';
+
+                // AES is only used with such a secret
+                const systemConfig = await harness.objects.getObjectAsync('system.config');
+                systemConfig.native = {...systemConfig.native, secret: '0123456789abcdef'.repeat(3)};
+                await harness.objects.setObjectAsync('system.config', systemConfig);
+
+                // changeAdapterConfig would encrypt the password. Older versions stored it like this:
+                const instance = await harness.objects.getObjectAsync(instanceId);
+                Object.assign(instance.native, {
+                    systemPassword: password,
+                    identifier: 'Test',
+                    host: '127.0.0.1',
+                    skipServerCertificateCheck: true
+                });
+                // js-controller sets this on update, but keeps the value as it is
+                instance.encryptedNative = ['systemPassword'];
+                await harness.objects.setObjectAsync(instanceId, instance);
+
+                await harness.startAdapterAndWait();
+
+                let stored = password;
+                for (let i = 0; i < 50 && stored === password; i++) {
+                    await new Promise(resolve => setTimeout(resolve, 100));
+                    stored = (await harness.objects.getObjectAsync(instanceId)).native.systemPassword;
+                }
+                assert.match(stored, /^\$\/aes-192-cbc:/);
+
+                const [, iv, data] = stored.split(':');
+                const key = Buffer.from(systemConfig.native.secret, 'hex');
+                const decipher = crypto.createDecipheriv('aes-192-cbc', key, Buffer.from(iv, 'hex'));
+                const decrypted = Buffer.concat([decipher.update(Buffer.from(data, 'hex')), decipher.final()]);
+                assert.strictEqual(decrypted.toString(), password);
+            }).timeout(20000);
+        });
     }
 });
