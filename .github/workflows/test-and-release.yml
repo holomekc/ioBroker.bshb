@@ -30,11 +30,9 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: ioBroker/testing-action-check@v1
+      - uses: ioBroker/testing-action-check@v2
         with:
           node-version: 24.x
-          lint-command: 'npm run lint'
-          test-command: 'npm run test:package'
           type-checking: true
           lint: true
 
@@ -55,9 +53,6 @@ jobs:
         with:
           node-version: ${{ matrix.node-version }}
           os: ${{ matrix.os }}
-          unit-test-command: 'npm run test:unit'
-          integration-test-command: 'npm run test:integration'
-          build-command: 'npm run build'
           build: true
 
   # Deploys the final package to NPM
@@ -82,5 +77,4 @@ jobs:
         with:
           node-version: '24.x'
           build: true
-          build-command: 'npm run build'
           github-token: ${{ secrets.GITHUB_TOKEN }}
