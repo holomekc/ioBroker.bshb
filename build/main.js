@@ -43,6 +43,7 @@ const client_cert_1 = require("./client-cert");
 const object_cache_1 = require("./object-cache");
 const bosch_smart_home_bridge_1 = require("bosch-smart-home-bridge");
 const rate_limiter_1 = require("./rate-limiter");
+const system_password_1 = require("./system-password");
 const fs = __importStar(require("node:fs"));
 /**
  * @author Christopher Holomek
@@ -72,6 +73,8 @@ class Bshb extends utils.Adapter {
         // Overwrite configuration
         // make sure that identifier is valid regarding Bosch T&C
         this.log.silly('onReady called. Load configuration');
+        // Has to be first: every configuration update encrypts what js-controller decrypted before.
+        await this.encryptPlainTextPassword();
         if (!this.config.identifier) {
             this.config.identifier = bosch_smart_home_bridge_1.BshbUtils.generateIdentifier();
             this.saveConfig({ identifier: this.config.identifier });
@@ -246,6 +249,27 @@ class Bshb extends utils.Adapter {
     static async generateCertificate() {
         const certificateDefinition = await bosch_smart_home_bridge_1.BshbUtils.generateClientCertificate();
         return new client_cert_1.ClientCert(certificateDefinition.cert, certificateDefinition.private);
+    }
+    /**
+     * Recover and encrypt a system password which an older version stored in plain text.
+     */
+    async encryptPlainTextPassword() {
+        try {
+            const instance = await this.getForeignObjectAsync(`system.adapter.${this.namespace}`);
+            if (!instance?.encryptedNative?.includes('systemPassword')) {
+                return;
+            }
+            const stored = instance.native.systemPassword;
+            const systemConfig = await this.getForeignObjectAsync('system.config');
+            if ((0, system_password_1.isPlainTextPassword)(stored, this.config.systemPassword, systemConfig?.native?.secret)) {
+                this.config.systemPassword = stored;
+                await this.updateConfig({ systemPassword: stored });
+                this.log.info('System password is stored encrypted now');
+            }
+        }
+        catch (err) {
+            this.log.warn(utils_1.Utils.handleError('Could not check if the system password is encrypted', err));
+        }
     }
     saveConfig(config) {
         this.updateConfig(config).catch(err => this.log.warn(utils_1.Utils.handleError('Could not update configuration', err)));

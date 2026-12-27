@@ -166,6 +166,12 @@
     "rateLimit": 1000,
     "skipServerCertificateCheck": false
   },
+  "protectedNative": [
+    "systemPassword"
+  ],
+  "encryptedNative": [
+    "systemPassword"
+  ],
   "objects": [],
   "instanceObjects": []
 }
