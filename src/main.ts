@@ -7,6 +7,7 @@ import { ClientCert } from './client-cert';
 import { ObjectCache } from './object-cache';
 import { BshbUtils } from 'bosch-smart-home-bridge';
 import { normalizeRateLimit } from './rate-limiter';
+import { isPlainTextPassword } from './system-password';
 import * as fs from 'node:fs';
 
 /**
@@ -39,6 +40,9 @@ export class Bshb extends utils.Adapter {
     // Overwrite configuration
     // make sure that identifier is valid regarding Bosch T&C
     this.log.silly('onReady called. Load configuration');
+
+    // Has to be first: every configuration update encrypts what js-controller decrypted before.
+    await this.encryptPlainTextPassword();
 
     if (!this.config.identifier) {
       this.config.identifier = BshbUtils.generateIdentifier();
@@ -260,6 +264,28 @@ export class Bshb extends utils.Adapter {
   private static async generateCertificate(): Promise<ClientCert> {
     const certificateDefinition = await BshbUtils.generateClientCertificate();
     return new ClientCert(certificateDefinition.cert, certificateDefinition.private);
+  }
+
+  /**
+   * Recover and encrypt a system password which an older version stored in plain text.
+   */
+  private async encryptPlainTextPassword(): Promise<void> {
+    try {
+      const instance = await this.getForeignObjectAsync(`system.adapter.${this.namespace}`);
+      if (!instance?.encryptedNative?.includes('systemPassword')) {
+        return;
+      }
+      const stored = instance.native.systemPassword;
+      const systemConfig = await this.getForeignObjectAsync('system.config');
+
+      if (isPlainTextPassword(stored, this.config.systemPassword, systemConfig?.native?.secret)) {
+        this.config.systemPassword = stored;
+        await this.updateConfig({ systemPassword: stored });
+        this.log.info('System password is stored encrypted now');
+      }
+    } catch (err: any) {
+      this.log.warn(Utils.handleError('Could not check if the system password is encrypted', err));
+    }
   }
 
   private saveConfig(config: Partial<ioBroker.AdapterConfig>) {

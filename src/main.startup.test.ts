@@ -9,6 +9,7 @@ class FakeAdapterBase extends FakeAdapter {
   events: Record<string, (...args: any[]) => any> = {};
   subscribed: string[] = [];
   configUpdates: any[] = [];
+  foreignObjects: Record<string, any> = {};
   stateHistory: { id: string; val: unknown }[] = [];
 
   constructor(_options: unknown) {
@@ -44,6 +45,10 @@ class FakeAdapterBase extends FakeAdapter {
 
   getForeignObject() {
     // system.certificates never answers: adapter has to come up without controller
+  }
+
+  async getForeignObjectAsync(id: string) {
+    return this.foreignObjects[id] ?? null;
   }
 
   async updateConfig(config: any) {
@@ -109,5 +114,122 @@ describe('Bshb adapter startup', () => {
     await start(adapter);
 
     expect(adapter.config.rateLimit).to.equal(500);
+  });
+
+  describe('system password', () => {
+    const HEX_SECRET = '0123456789abcdef'.repeat(3);
+    const LEGACY_SECRET = 'Zgfr56gFe87jJOM';
+
+    // js-controller decrypts with XOR when a value has no aes prefix, also if it was never encrypted
+    const xor = (key: string, value: string) =>
+      [...value].map((c, i) => String.fromCharCode(key.charCodeAt(i % key.length) ^ c.charCodeAt(0))).join('');
+
+    const createWithPassword = (options: {
+      stored: string;
+      loaded: string;
+      secret?: string;
+      encryptedNative?: string[];
+      config?: Record<string, unknown>;
+    }) => {
+      const adapter = createAdapter({ systemPassword: options.loaded, ...options.config });
+      adapter.foreignObjects['system.adapter.bshb.0'] = {
+        native: { systemPassword: options.stored },
+        encryptedNative: options.encryptedNative ?? ['systemPassword'],
+      };
+      adapter.foreignObjects['system.config'] = { native: { secret: options.secret ?? HEX_SECRET } };
+      return adapter;
+    };
+
+    it('is declared as encrypted and protected', () => {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const ioPackage = require('../io-package.json');
+      expect(ioPackage.encryptedNative).to.deep.equal(['systemPassword']);
+      expect(ioPackage.protectedNative).to.deep.equal(['systemPassword']);
+    });
+
+    it('recovers and encrypts a password stored in plain text by an older version', async () => {
+      const adapter = createWithPassword({ stored: 'My$ecret1', loaded: xor(HEX_SECRET, 'My$ecret1') });
+
+      await start(adapter);
+
+      expect(adapter.config.systemPassword).to.equal('My$ecret1');
+      expect(adapter.configUpdates).to.deep.equal([{ systemPassword: 'My$ecret1' }]);
+    });
+
+    it('saves the recovered password before any other configuration update', async () => {
+      // every update re-encrypts what is stored, which would destroy a plain text password
+      const adapter = createWithPassword({
+        stored: 'secret',
+        loaded: xor(HEX_SECRET, 'secret'),
+        config: { rateLimit: '500' },
+      });
+
+      await start(adapter);
+
+      expect(adapter.configUpdates).to.deep.equal([{ systemPassword: 'secret' }, { rateLimit: 500 }]);
+    });
+
+    it('keeps an encrypted password', async () => {
+      const adapter = createWithPassword({ stored: '$/aes-192-cbc:00:11', loaded: 'secret' });
+
+      await start(adapter);
+
+      expect(adapter.config.systemPassword).to.equal('secret');
+      expect(adapter.configUpdates).to.deep.equal([]);
+    });
+
+    it('keeps an empty password', async () => {
+      const adapter = createWithPassword({ stored: '', loaded: '' });
+
+      await start(adapter);
+
+      expect(adapter.configUpdates).to.deep.equal([]);
+    });
+
+    it('does nothing if js-controller did not decrypt the password', async () => {
+      const adapter = createWithPassword({ stored: 'secret', loaded: 'secret', encryptedNative: [] });
+
+      await start(adapter);
+
+      expect(adapter.config.systemPassword).to.equal('secret');
+      expect(adapter.configUpdates).to.deep.equal([]);
+    });
+
+    it('recovers a plain text password on systems with an old secret', async () => {
+      const adapter = createWithPassword({
+        stored: 'MySecret1',
+        loaded: xor(LEGACY_SECRET, 'MySecret1'),
+        secret: LEGACY_SECRET,
+      });
+
+      await start(adapter);
+
+      expect(adapter.config.systemPassword).to.equal('MySecret1');
+      expect(adapter.configUpdates).to.deep.equal([{ systemPassword: 'MySecret1' }]);
+    });
+
+    it('keeps a password encrypted with an old secret', async () => {
+      const adapter = createWithPassword({
+        stored: xor(LEGACY_SECRET, 'MySecret1'),
+        loaded: 'MySecret1',
+        secret: LEGACY_SECRET,
+      });
+
+      await start(adapter);
+
+      expect(adapter.config.systemPassword).to.equal('MySecret1');
+      expect(adapter.configUpdates).to.deep.equal([]);
+    });
+
+    it('starts with the loaded password if the instance object cannot be read', async () => {
+      const adapter = createWithPassword({ stored: 'x', loaded: 'secret' });
+      adapter.getForeignObjectAsync = () => Promise.reject(new Error('db closed'));
+
+      await start(adapter);
+
+      expect(adapter.config.systemPassword).to.equal('secret');
+      expect(adapter.subscribed).to.deep.equal(['*']);
+      expect(adapter.warnings().join()).to.contain('db closed');
+    });
   });
 });
