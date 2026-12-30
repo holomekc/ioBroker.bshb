@@ -224,6 +224,11 @@
 
 * (holomekc) certificate generation added
 * (holomekc) first attempts to creat ioBroker objects, states, etc.
+## 0.6.1
+
+* (holomekc) adapter post install step
+* Dependencies updated
+
 ## 0.6.0
 
 * (holomekc) semantic-release

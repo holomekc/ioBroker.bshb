@@ -35,6 +35,11 @@ If you want to support the work I would appreciate a small donation. This is 100
 use of the adapter. You find a link at the top.
 
 ## Changelog
+### 0.7.1 (2026-12-30)
+
+* (holomekc) System password is stored encrypted
+* (holomekc) Dependencies updated
+
 ### 0.7.0 (2026-12-21)
 * (holomekc) Fixed: thermostats added later could end up without states and stopped the detection of all devices (#1137)
 * (holomekc) Starts even if the controller is not reachable, shows the connection in info.connection and syncs everything as soon as the controller is back
@@ -58,11 +63,6 @@ use of the adapter. You find a link at the top.
 ### 0.6.2
 
 * (holomekc) update dependency
-
-### 0.6.1
-
-* (holomekc) adapter post install step
-* Dependencies updated
 
 [Older changelogs can be found there](CHANGELOG_OLD.md)
 

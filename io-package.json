@@ -1,8 +1,21 @@
 {
   "common": {
     "name": "bshb",
-    "version": "0.7.0",
+    "version": "0.7.1",
     "news": {
+      "0.7.1": {
+        "en": "System password is stored encrypted\nDependencies updated",
+        "de": "Systempasswort ist verschlüsselt\nAbhängigkeiten aktualisiert",
+        "ru": "Системный пароль хранится в зашифрованном виде\nОбновлены зависимости",
+        "pt": "A senha do sistema é criptografada\nDependências atualizadas",
+        "nl": "Het wachtwoord van het systeem wordt versleuteld opgeslagen\nAfhankelijkheden bijgewerkt",
+        "fr": "Le mot de passe du système est crypté\nDépendances mises à jour",
+        "it": "La password di sistema è criptata\nDipendenze aggiornate",
+        "es": "La contraseña del sistema está cifrada\nDependencias actualizadas",
+        "pl": "Hasło systemowe jest przechowywane w szyfrowaniu\nZaktualizowano zależności",
+        "uk": "Пароль системи зберігається зашифрованим\nЗалежності оновлені",
+        "zh-cn": "系统密码以加密方式存储\n依赖关系已更新"
+      },
       "0.7.0": {
         "en": "Fixed: thermostats added later could end up without states and stopped the detection of all devices (#1137)\nStarts even if the controller is not reachable, shows the connection in info.connection and syncs everything as soon as the controller is back\nStays up to date: new devices, rooms and renamed rooms are picked up while running, devices deleted in the Bosch app are removed\nFaster start and event handling\nNew state BatteryLevel.lowBattery and value lists for many states\nWriting false no longer triggers automations, climate schedules or muting of the water alarm\nFixed room humidity, open doors/windows, automations, backup and smaller errors",
         "de": "Behoben: Später hinzugefügte Thermostate konnten ohne Status enden und alle Geräte nicht mehr erkennen (#1137)\nStartet, auch wenn der Controller nicht erreichbar ist, zeigt die Verbindung in info.connection an und synchronisiert alles, sobald er zurück ist\nBleibt aktuell: Neue, umbenannte und in der Bosch-App gelöschte Geräte werden entfernt\nSchneller Start und Eventmanagement\nNeuer BatteryLevel.LowBattery und Wertelisten für viele Staaten\nFalsch zu schreiben löst keine Automatik, Klimapläne oder Stummschaltung mehr aus\nFeste Raumfeuchte, offene Türen/Fenster, Automation, Backup und kleinere Fehler",
@@ -80,19 +93,6 @@
         "pl": "Naprawiono błąd brakującego pokoju",
         "uk": "Виправлено помилку з відсутніми кімнатами",
         "zh-cn": "修复缺少房间的错误"
-      },
-      "0.5.2": {
-        "en": "Dependencies updated",
-        "de": "Abhängigkeiten aktualisiert",
-        "ru": "Обновлены зависимости",
-        "pt": "Dependências actualizadas",
-        "nl": "Afhankelijkheden bijgewerkt",
-        "fr": "Mise à jour des dépendances",
-        "it": "Dipendenze aggiornate",
-        "es": "Dependencias actualizadas",
-        "pl": "Zaktualizowano zależności",
-        "uk": "Оновлені залежності",
-        "zh-cn": "更新了依赖关系"
       }
     },
     "titleLang": {
